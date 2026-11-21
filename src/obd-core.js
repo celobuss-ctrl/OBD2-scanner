@@ -1,0 +1,380 @@
+// ===== Núcleo OBD2 / ELM327 =====
+// Funciona no navegador e no Node (para testes).
+
+const OBD = (() => {
+  const SPP_UUID = '00001101-0000-1000-8000-00805f9b34fb';
+
+  const ERROS_ELM = ['NO DATA', 'UNABLE TO CONNECT', 'CAN ERROR', 'BUS ERROR', 'BUS BUSY',
+    'FB ERROR', 'DATA ERROR', 'STOPPED', 'ERROR', '?', 'BUFFER FULL', 'LV RESET'];
+
+  // Divide a resposta bruta do ELM em linhas úteis
+  function linhas(raw) {
+    return String(raw)
+      .replace(/>/g, '')
+      .split(/[\r\n]+/)
+      .map(l => l.trim())
+      .filter(l => l && !/^SEARCHING/i.test(l) && !/^BUS INIT/i.test(l));
+  }
+
+  function erroNaResposta(raw) {
+    const ls = linhas(raw).map(l => l.toUpperCase());
+    if (!ls.length) return 'SEM RESPOSTA';
+    for (const l of ls) {
+      for (const e of ERROS_ELM) {
+        if (l === e || l.startsWith(e + ' ') || (e.length > 2 && l.includes(e))) return e;
+      }
+    }
+    return null;
+  }
+
+  // Junta quadros CAN de várias partes ("014", "0: ...", "1: ...") e
+  // devolve uma lista de respostas em hexadecimal, uma por resposta/ECU.
+  function respostasHex(raw) {
+    const out = [];
+    let multi = null; // { tamanho, dados }
+    const fechar = () => {
+      if (multi) {
+        out.push(multi.tamanho ? multi.dados.slice(0, multi.tamanho * 2) : multi.dados);
+        multi = null;
+      }
+    };
+    for (let l of linhas(raw)) {
+      l = l.toUpperCase();
+      if (/^[0-9A-F]{3}$/.test(l)) { fechar(); multi = { tamanho: parseInt(l, 16), dados: '' }; continue; }
+      const m = l.match(/^([0-9A-F]):\s*(.*)$/);
+      if (m) {
+        if (!multi) multi = { tamanho: 0, dados: '' };
+        multi.dados += m[2].replace(/[^0-9A-F]/g, '');
+        continue;
+      }
+      fechar();
+      const hex = l.replace(/[^0-9A-F]/g, '');
+      if (hex && /^[0-9A-F\s]+$/.test(l)) out.push(hex);
+    }
+    fechar();
+    return out;
+  }
+
+  // 2 bytes -> código tipo P0301
+  function decodificarDTC(hex4) {
+    const n = parseInt(hex4[0], 16);
+    const letra = 'PCBU'[n >> 2];
+    return letra + (n & 3) + hex4.slice(1, 4).toUpperCase();
+  }
+
+  // modoResp: '43' (armazenados), '47' (pendentes), '4A' (permanentes)
+  function lerDTCs(raw, modoResp, ehCAN) {
+    const codigos = new Set();
+    for (const r of respostasHex(raw)) {
+      const i = r.indexOf(modoResp);
+      if (i !== 0) continue;
+      let dados = r.slice(2);
+      if (ehCAN && dados.length >= 2) {
+        const qtd = parseInt(dados.slice(0, 2), 16);
+        const resto = dados.slice(2);
+        if (qtd * 4 <= resto.length) dados = resto.slice(0, qtd * 4);
+      }
+      for (let k = 0; k + 4 <= dados.length; k += 4) {
+        const par = dados.slice(k, k + 4);
+        if (par !== '0000') codigos.add(decodificarDTC(par));
+      }
+    }
+    return [...codigos];
+  }
+
+  // ---- PIDs em tempo real (modo 01) ----
+  const PIDS = {
+    '04': { nome: 'Carga do motor', unid: '%', f: b => b[0] * 100 / 255, max: 100 },
+    '05': { nome: 'Temp. do motor', unid: '°C', f: b => b[0] - 40, max: 130 },
+    '06': { nome: 'Ajuste combustível curto (B1)', unid: '%', f: b => (b[0] - 128) * 100 / 128, min: -30, max: 30 },
+    '07': { nome: 'Ajuste combustível longo (B1)', unid: '%', f: b => (b[0] - 128) * 100 / 128, min: -30, max: 30 },
+    '0B': { nome: 'Pressão do coletor', unid: 'kPa', f: b => b[0], max: 255 },
+    '0C': { nome: 'Rotação', unid: 'rpm', f: b => (b[0] * 256 + b[1]) / 4, max: 7000 },
+    '0D': { nome: 'Velocidade', unid: 'km/h', f: b => b[0], max: 220 },
+    '0E': { nome: 'Avanço de ignição', unid: '°', f: b => b[0] / 2 - 64, min: -10, max: 60 },
+    '0F': { nome: 'Temp. do ar admitido', unid: '°C', f: b => b[0] - 40, max: 80 },
+    '10': { nome: 'Fluxo de ar (MAF)', unid: 'g/s', f: b => (b[0] * 256 + b[1]) / 100, max: 200 },
+    '11': { nome: 'Borboleta (TPS)', unid: '%', f: b => b[0] * 100 / 255, max: 100 },
+    '1F': { nome: 'Tempo de motor ligado', unid: 's', f: b => b[0] * 256 + b[1], max: 3600 },
+    '2F': { nome: 'Nível de combustível', unid: '%', f: b => b[0] * 100 / 255, max: 100 },
+    '33': { nome: 'Pressão atmosférica', unid: 'kPa', f: b => b[0], max: 110 },
+    '42': { nome: 'Tensão do módulo', unid: 'V', f: b => (b[0] * 256 + b[1]) / 1000, min: 10, max: 16 },
+    '46': { nome: 'Temp. ambiente', unid: '°C', f: b => b[0] - 40, max: 60 },
+    '5C': { nome: 'Temp. do óleo', unid: '°C', f: b => b[0] - 40, max: 150 },
+  };
+
+  function bytesDoPID(raw, pid) {
+    const alvo = '41' + pid.toUpperCase();
+    for (const r of respostasHex(raw)) {
+      if (r.startsWith(alvo)) {
+        const d = r.slice(alvo.length);
+        const b = [];
+        for (let i = 0; i + 2 <= d.length; i += 2) b.push(parseInt(d.slice(i, i + 2), 16));
+        return b;
+      }
+    }
+    return null;
+  }
+
+  function lerPID(raw, pid) {
+    const def = PIDS[pid];
+    const b = bytesDoPID(raw, pid);
+    if (!def || !b || !b.length) return null;
+    const v = def.f(b);
+    return Number.isFinite(v) ? v : null;
+  }
+
+  // 0100 / 0120 / 0140 -> PIDs suportados
+  function pidsSuportados(raw, base) {
+    const b = bytesDoPID(raw, base);
+    const lista = [];
+    if (!b || b.length < 4) return lista;
+    const inicio = parseInt(base, 16);
+    for (let i = 0; i < 32; i++) {
+      if (b[i >> 3] & (0x80 >> (i & 7))) lista.push((inicio + i + 1).toString(16).toUpperCase().padStart(2, '0'));
+    }
+    return lista;
+  }
+
+  // 0101 -> luz de injeção e quantidade de códigos
+  function statusMIL(raw) {
+    const b = bytesDoPID(raw, '01');
+    if (!b || !b.length) return null;
+    return { luzAcesa: !!(b[0] & 0x80), qtdCodigos: b[0] & 0x7f };
+  }
+
+  // 0902 -> chassi (VIN)
+  function lerVIN(raw) {
+    let hex = '';
+    for (const r of respostasHex(raw)) {
+      if (!r.startsWith('4902')) continue;
+      hex += r.slice(6); // tira 49 02 + nº do quadro/qtd
+    }
+    let txt = '';
+    for (let i = 0; i + 2 <= hex.length; i += 2) {
+      const c = parseInt(hex.slice(i, i + 2), 16);
+      if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90)) txt += String.fromCharCode(c);
+    }
+    return txt.length >= 17 ? txt.slice(-17) : (txt || null);
+  }
+
+  // ---- Descrições dos códigos (genéricos SAE) ----
+  const DESCRICOES = {
+    P0010: 'Atuador do comando de válvulas (admissão) – circuito', P0011: 'Comando de válvulas (admissão) adiantado demais',
+    P0016: 'Correlação virabrequim x comando de válvulas', P0030: 'Aquecedor da sonda lambda 1 – circuito',
+    P0100: 'Sensor de fluxo de ar (MAF) – circuito', P0101: 'Sensor MAF – faixa/desempenho',
+    P0102: 'Sensor MAF – sinal baixo', P0103: 'Sensor MAF – sinal alto',
+    P0105: 'Sensor de pressão do coletor (MAP) – circuito', P0106: 'Sensor MAP – faixa/desempenho',
+    P0107: 'Sensor MAP – sinal baixo', P0108: 'Sensor MAP – sinal alto',
+    P0110: 'Sensor de temperatura do ar – circuito', P0112: 'Sensor de temperatura do ar – sinal baixo',
+    P0113: 'Sensor de temperatura do ar – sinal alto', P0115: 'Sensor de temperatura do motor – circuito',
+    P0116: 'Sensor de temperatura do motor – faixa/desempenho', P0117: 'Sensor de temperatura do motor – sinal baixo',
+    P0118: 'Sensor de temperatura do motor – sinal alto', P0120: 'Sensor de posição da borboleta (TPS) – circuito',
+    P0121: 'Sensor TPS – faixa/desempenho', P0122: 'Sensor TPS – sinal baixo', P0123: 'Sensor TPS – sinal alto',
+    P0125: 'Motor demora a atingir temperatura para controle de combustível', P0128: 'Termostato – motor abaixo da temperatura ideal',
+    P0130: 'Sonda lambda 1 (antes do catalisador) – circuito', P0131: 'Sonda lambda 1 – tensão baixa',
+    P0132: 'Sonda lambda 1 – tensão alta', P0133: 'Sonda lambda 1 – resposta lenta', P0134: 'Sonda lambda 1 – sem atividade',
+    P0135: 'Aquecedor da sonda lambda 1 – circuito', P0136: 'Sonda lambda 2 (depois do catalisador) – circuito',
+    P0137: 'Sonda lambda 2 – tensão baixa', P0138: 'Sonda lambda 2 – tensão alta', P0141: 'Aquecedor da sonda lambda 2 – circuito',
+    P0170: 'Ajuste de combustível – banco 1', P0171: 'Mistura pobre (banco 1)', P0172: 'Mistura rica (banco 1)',
+    P0174: 'Mistura pobre (banco 2)', P0175: 'Mistura rica (banco 2)',
+    P0181: 'Sensor de temperatura do combustível – faixa', P0190: 'Sensor de pressão da linha de combustível – circuito',
+    P0201: 'Injetor do cilindro 1 – circuito', P0202: 'Injetor do cilindro 2 – circuito', P0203: 'Injetor do cilindro 3 – circuito',
+    P0204: 'Injetor do cilindro 4 – circuito', P0230: 'Bomba de combustível – circuito primário',
+    P0234: 'Turbo – sobrepressão', P0299: 'Turbo – pressão baixa',
+    P0300: 'Falha de ignição aleatória/múltiplos cilindros', P0301: 'Falha de ignição – cilindro 1',
+    P0302: 'Falha de ignição – cilindro 2', P0303: 'Falha de ignição – cilindro 3', P0304: 'Falha de ignição – cilindro 4',
+    P0305: 'Falha de ignição – cilindro 5', P0306: 'Falha de ignição – cilindro 6',
+    P0325: 'Sensor de detonação 1 – circuito', P0327: 'Sensor de detonação 1 – sinal baixo', P0328: 'Sensor de detonação 1 – sinal alto',
+    P0335: 'Sensor de rotação (virabrequim) – circuito', P0336: 'Sensor de rotação – faixa/desempenho',
+    P0340: 'Sensor de fase (comando) – circuito', P0341: 'Sensor de fase – faixa/desempenho',
+    P0351: 'Bobina de ignição A – circuito', P0352: 'Bobina de ignição B – circuito',
+    P0353: 'Bobina de ignição C – circuito', P0354: 'Bobina de ignição D – circuito',
+    P0400: 'Recirculação de gases (EGR) – fluxo', P0401: 'EGR – fluxo insuficiente', P0402: 'EGR – fluxo excessivo',
+    P0420: 'Eficiência do catalisador abaixo do limite (banco 1)', P0430: 'Eficiência do catalisador abaixo do limite (banco 2)',
+    P0440: 'Sistema de evaporação (canister) – falha', P0441: 'Canister – fluxo de purga incorreto',
+    P0442: 'Canister – vazamento pequeno', P0443: 'Válvula de purga do canister – circuito',
+    P0455: 'Canister – vazamento grande', P0456: 'Canister – vazamento muito pequeno',
+    P0480: 'Ventoinha de arrefecimento 1 – circuito', P0500: 'Sensor de velocidade do veículo – falha',
+    P0505: 'Controle de marcha lenta – falha', P0506: 'Marcha lenta abaixo do esperado', P0507: 'Marcha lenta acima do esperado',
+    P0520: 'Sensor de pressão do óleo – circuito', P0530: 'Sensor de pressão do ar-condicionado – circuito',
+    P0560: 'Tensão do sistema (bateria)', P0562: 'Tensão do sistema baixa', P0563: 'Tensão do sistema alta',
+    P0600: 'Comunicação serial da central', P0601: 'Central do motor – erro de memória (checksum)',
+    P0603: 'Central do motor – memória KAM', P0604: 'Central do motor – erro de memória RAM', P0605: 'Central do motor – erro de memória ROM',
+    P0606: 'Central do motor – falha do processador', P0627: 'Bomba de combustível – circuito de controle',
+    P0641: 'Tensão de referência do sensor A', P0650: 'Luz de injeção (MIL) – circuito',
+    P0700: 'Câmbio – falha no sistema (veja a central do câmbio)', P0705: 'Sensor de posição da alavanca do câmbio – circuito',
+    P0715: 'Sensor de rotação de entrada do câmbio', P0720: 'Sensor de rotação de saída do câmbio',
+    P0730: 'Relação de marcha incorreta', P0740: 'Embreagem do conversor de torque – circuito',
+    P2096: 'Mistura pobre depois do catalisador (banco 1)', P2097: 'Mistura rica depois do catalisador (banco 1)',
+    P2101: 'Motor da borboleta – faixa/desempenho', P2135: 'Correlação dos sensores do pedal/borboleta',
+    P2138: 'Correlação dos sensores do pedal do acelerador', P2187: 'Mistura pobre em marcha lenta (banco 1)',
+    P2188: 'Mistura rica em marcha lenta (banco 1)',
+    U0001: 'Rede CAN de alta velocidade – falha de comunicação', U0073: 'Rede de comunicação – barramento desligado',
+    U0100: 'Sem comunicação com a central do motor', U0101: 'Sem comunicação com a central do câmbio',
+    U0121: 'Sem comunicação com o módulo do ABS', U0140: 'Sem comunicação com a central da carroceria (BCM)',
+    U0155: 'Sem comunicação com o painel de instrumentos',
+  };
+
+  const FAMILIAS = {
+    P00: 'Medição de ar e combustível / emissões auxiliares', P01: 'Medição de ar e combustível',
+    P02: 'Medição de combustível (injetores)', P03: 'Ignição ou falha de combustão',
+    P04: 'Controle de emissões', P05: 'Velocidade, marcha lenta e entradas auxiliares',
+    P06: 'Central do motor e saídas auxiliares', P07: 'Câmbio', P08: 'Câmbio', P09: 'Câmbio',
+    P0A: 'Sistema híbrido', P2: 'Motor / emissões (genérico)', P3: 'Motor (genérico/fabricante)',
+  };
+
+  function descricao(cod) {
+    if (DESCRICOES[cod]) return DESCRICOES[cod];
+    const tipo = { P: 'Motor/câmbio', C: 'Chassi (freios, suspensão, direção)', B: 'Carroceria (airbag, conforto)', U: 'Rede de comunicação' }[cod[0]];
+    const doFabricante = cod[0] === 'P' ? cod[1] === '1' : (cod[1] === '1' || cod[1] === '2');
+    if (doFabricante) return `${tipo} – código específico do fabricante`;
+    const fam = FAMILIAS[cod.slice(0, 3)] || FAMILIAS[cod.slice(0, 2)];
+    return fam ? `${fam} – sem descrição detalhada` : `${tipo} – sem descrição detalhada`;
+  }
+
+  return { SPP_UUID, linhas, erroNaResposta, respostasHex, decodificarDTC, lerDTCs, PIDS, lerPID,
+    pidsSuportados, statusMIL, lerVIN, descricao };
+})();
+
+// ===== Driver do ELM327 =====
+class ELM327 {
+  constructor(transporte, log) {
+    this.t = transporte;
+    this.log = log || (() => {});
+    this.buffer = '';
+    this.espera = null;
+    this.fila = Promise.resolve();
+    this.ehCAN = true;
+    this.t.aoReceber(txt => {
+      this.buffer += txt;
+      if (this.buffer.includes('>') && this.espera) {
+        const resp = this.buffer;
+        this.buffer = '';
+        const e = this.espera; this.espera = null;
+        clearTimeout(e.timer);
+        e.resolve(resp);
+      }
+    });
+  }
+
+  // Envia um comando e espera o prompt ">"
+  comando(cmd, timeoutMs = 4000) {
+    const exec = () => new Promise((resolve, reject) => {
+      this.buffer = '';
+      const timer = setTimeout(() => {
+        this.espera = null;
+        const parcial = this.buffer; this.buffer = '';
+        this.log('⏱ ' + cmd + ' sem resposta');
+        parcial ? resolve(parcial) : reject(new Error('Tempo esgotado: ' + cmd));
+      }, timeoutMs);
+      this.espera = { resolve: r => { this.log('→ ' + cmd + '\n← ' + OBD.linhas(r).join(' | ')); resolve(r); }, timer };
+      this.t.enviar(cmd + '\r').catch(err => { clearTimeout(timer); this.espera = null; reject(err); });
+    });
+    const p = this.fila.then(exec, exec);
+    this.fila = p.catch(() => {});
+    return p;
+  }
+
+  async iniciar() {
+    await this.comando('ATZ', 6000).catch(() => {});
+    for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATAT1', 'ATSP0']) await this.comando(c);
+    const versao = OBD.linhas(await this.comando('ATI')).join(' ');
+    // Primeira consulta: o ELM procura o protocolo do carro (pode demorar)
+    const r = await this.comando('0100', 15000);
+    const erro = OBD.erroNaResposta(r);
+    if (erro) throw new Error('O carro não respondeu (' + erro + '). Confira se a ignição está ligada.');
+    const dpn = OBD.linhas(await this.comando('ATDPN')).join('');
+    const num = parseInt(dpn.replace(/^A/i, '').slice(-1), 16);
+    this.ehCAN = num >= 6 && num <= 9;
+    const protocolo = OBD.linhas(await this.comando('ATDP')).join(' ').replace(/^AUTO,\s*/i, '');
+    return { versao, protocolo, ehCAN: this.ehCAN, suportados0100: r };
+  }
+}
+
+// ===== Simulador (modo demonstração) =====
+class ELMSimulado {
+  constructor() {
+    this.cb = null;
+    this.codigos = ['0301', '0171'];   // P0301, P0171
+    this.pendentes = ['0420'];         // P0420
+    this.ignicao = Date.now();
+  }
+  aoReceber(cb) { this.cb = cb; }
+  async enviar(txt) {
+    const cmd = txt.trim().toUpperCase().replace(/\s/g, '');
+    const r = this.responder(cmd);
+    setTimeout(() => this.cb && this.cb(r + '\r\r>'), 40 + Math.random() * 60);
+  }
+  // Monta a máscara de PIDs suportados a partir da lista que o simulador sabe responder
+  mascara(base) {
+    const sup = ['01', '04', '05', '06', '07', '0B', '0C', '0D', '0E', '0F', '10', '11', '1F', '20',
+      '2F', '33', '40', '42', '46'].map(p => parseInt(p, 16));
+    let bits = 0;
+    for (let i = 1; i <= 32; i++) if (sup.includes(base + i)) bits |= (1 << (32 - i));
+    return (bits >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  }
+  hx(n, bytes = 1) { return Math.max(0, Math.round(n)).toString(16).toUpperCase().padStart(bytes * 2, '0').slice(-bytes * 2); }
+  responder(c) {
+    const t = (Date.now() - this.ignicao) / 1000;
+    const rpm = 850 + 1800 * Math.max(0, Math.sin(t / 4)) + Math.random() * 40;
+    const vel = Math.max(0, 60 * Math.sin(t / 4));
+    if (c === 'ATZ') return '\r\rELM327 v1.5';
+    if (c === 'ATI') return 'ELM327 v1.5';
+    if (c === 'ATRV') return (12.3 + (rpm > 900 ? 1.9 : 0) + Math.random() * 0.1).toFixed(1) + 'V';
+    if (c === 'ATDPN') return 'A6';
+    if (c === 'ATDP') return 'AUTO, ISO 15765-4 (CAN 11/500)';
+    if (c.startsWith('AT')) return 'OK';
+    if (c === '0100' || c === '0120' || c === '0140') return '41' + c.slice(2) + this.mascara(parseInt(c.slice(2), 16));
+    if (c === '0101') return '4101' + this.hx((this.codigos.length ? 0x80 : 0) | this.codigos.length) + '076504';
+    if (c === '03') return '43' + this.hx(this.codigos.length) + this.codigos.join('');
+    if (c === '07') return '47' + this.hx(this.pendentes.length) + this.pendentes.join('');
+    if (c === '0A') return '4A00';
+    if (c === '04') { this.codigos = []; this.pendentes = []; return '44'; }
+    if (c === '0902') return '014\r0:490201394257\r1:5A5A5A35355A31\r2:4D303132333435';
+    const pid = c.slice(2);
+    const v = {
+      '04': this.hx(rpm / 30), '05': this.hx(Math.min(90, 40 + t) + 40), '06': this.hx(128 + Math.random() * 6),
+      '07': this.hx(131), '0B': this.hx(30 + rpm / 60), '0C': this.hx(rpm * 4, 2), '0D': this.hx(vel),
+      '0E': this.hx((12 + Math.random() * 4 + 64) * 2), '0F': this.hx(32 + 40), '10': this.hx(250 + rpm / 2, 2),
+      '11': this.hx(15 + rpm / 40), '1F': this.hx(t, 2), '2F': this.hx(0.62 * 255), '33': this.hx(93),
+      '42': this.hx(14100 + Math.random() * 150, 2), '46': this.hx(27 + 40),
+    }[pid];
+    if (c.startsWith('01') && v) return '41' + pid + v;
+    return 'NO DATA';
+  }
+}
+
+// ===== Transporte Bluetooth (Web Serial) =====
+class TransporteSerial {
+  constructor(porta) { this.porta = porta; this.cb = null; this.ativo = true; }
+  aoReceber(cb) { this.cb = cb; }
+  async abrir() {
+    await this.porta.open({ baudRate: 38400 });
+    this.escritor = this.porta.writable.getWriter();
+    this.ler();
+  }
+  async ler() {
+    const dec = new TextDecoder();
+    while (this.ativo && this.porta.readable) {
+      this.leitor = this.porta.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await this.leitor.read();
+          if (done) break;
+          if (value && this.cb) this.cb(dec.decode(value, { stream: true }));
+        }
+      } catch (e) { /* erro de leitura: tenta de novo enquanto ativo */ }
+      finally { this.leitor.releaseLock(); }
+    }
+  }
+  async enviar(txt) { await this.escritor.write(new TextEncoder().encode(txt)); }
+  async fechar() {
+    this.ativo = false;
+    try { await this.leitor?.cancel(); } catch (e) {}
+    try { this.escritor?.releaseLock(); } catch (e) {}
+    try { await this.porta.close(); } catch (e) {}
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { OBD, ELM327, ELMSimulado };
