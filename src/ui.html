@@ -106,6 +106,18 @@
   #rel table.kv td:first-child { font-family: inherit; font-weight: 600; white-space: normal; width: 45%; }
   .hist { display: flex; justify-content: space-between; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; }
   .hist:first-child { border-top: 0; } .hist small { color: var(--sub); display: block; }
+  .teste { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .teste:first-child { border-top: 0; } .teste small { color: var(--sub); display: block; font-size: 12px; }
+  .teste .acoes { display: flex; gap: 6px; } .teste .acoes button { width: auto; margin: 0; padding: 9px 14px; font-size: 14px; }
+  .form label { display: block; font-size: 14px; color: var(--sub); margin-top: 10px; }
+  .cap { padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; } .cap:first-child { border-top: 0; }
+  .cap code { font: 600 13px ui-monospace, Menlo, Consolas, monospace; color: var(--acc); }
+  .cap button { width: auto; padding: 8px 12px; font-size: 13px; margin-top: 6px; }
+  #painelTeste { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 60; display: none; flex-direction: column;
+    align-items: center; justify-content: center; padding: 24px; text-align: center; }
+  #painelTeste.mostrar { display: flex; }
+  #painelTeste h3 { font-size: 22px; margin: 0 0 8px; } #ptTempo { font: 800 84px ui-monospace, Menlo, Consolas, monospace; color: var(--warn); margin: 10px 0; }
+  #btnPararTeste { max-width: 340px; font-size: 22px; padding: 22px; background: var(--bad); color: #fff; border: 0; }
   @media print {
     body { background: #fff; }
     body * { visibility: hidden; }
@@ -127,6 +139,7 @@
     <button data-aba="modulos">Módulos</button>
     <button data-aba="aovivo">Ao vivo</button>
     <button data-aba="testes">Testes</button>
+    <button data-aba="atuadores">Atuadores</button>
     <button data-aba="veiculo">Veículo</button>
     <button data-aba="relatorio">Relatório</button>
     <button data-aba="log">Log</button>
@@ -231,6 +244,54 @@
     </div>
   </section>
 
+  <!-- ATUADORES -->
+  <section id="aba-atuadores">
+    <div class="card">
+      <h2>Teste de atuadores</h2>
+      <p>Aciona peças pelo módulo (ventoinha, bomba, válvulas, relés…) para conferir se funcionam. Cada montadora usa códigos próprios, por isso o app só executa testes que você cadastrou ou aprendeu com outro scanner.</p>
+      <p><b>Travas de segurança:</b> o app confere se o carro está parado e se o motor está ligado ou desligado como o teste exige; o acionamento tem tempo máximo (até 30 s); o botão PARAR fica sempre na tela; e ao terminar o controle é devolvido ao módulo. Funções que exigem senha do fabricante (acesso de segurança) não são feitas.</p>
+    </div>
+    <div class="card">
+      <h2>Testes padrão OBD2</h2>
+      <p>Alguns carros aceitam testes padronizados, iguais em todas as marcas (ex.: vedação do canister para teste de vazamento).</p>
+      <div id="listaModo08"></div>
+      <button id="btnModo08" class="btn sec" disabled>Verificar testes padrão</button>
+    </div>
+    <div class="card">
+      <h2>Meus testes</h2>
+      <div id="listaTestes"></div>
+      <button id="btnNovoTeste" class="btn sec">+ Cadastrar teste</button>
+      <div class="linha2"><button id="btnExportTestes" class="btn sec">Exportar</button><button id="btnImportTestes" class="btn sec">Importar</button></div>
+      <input type="file" id="arqTestes" accept=".json,application/json" style="display:none">
+    </div>
+    <div id="formTeste" class="card form" style="display:none">
+      <h2 id="formTitulo">Cadastrar teste</h2>
+      <label>Nome<input type="text" id="ftNome" placeholder="Ex.: Ventoinha – 1ª velocidade"></label>
+      <label>Módulo<select id="ftModulo"></select></label>
+      <div id="ftEnd" style="display:none" class="linha2">
+        <label>Endereço de pedido<input type="text" id="ftTx" placeholder="7E0"></label>
+        <label>Endereço de resposta<input type="text" id="ftRx" placeholder="7E8"></label>
+      </div>
+      <label>Tipo<select id="ftTipo"><option value="io">Controle de saída (UDS 2F)</option><option value="rotina">Rotina (UDS 31)</option></select></label>
+      <label>Identificador (DID ou RID, 4 dígitos)<input type="text" id="ftId" placeholder="Ex.: F010"></label>
+      <label>Bytes de acionamento<input type="text" id="ftLigar" placeholder="Ex.: 03 01"></label>
+      <label>Duração máxima (segundos)<input type="text" id="ftDur" inputmode="numeric" value="5"></label>
+      <label>Condição<select id="ftCond"><option value="parado">Carro parado (motor ligado ou desligado)</option>
+        <option value="motor_desligado">Motor desligado, ignição ligada</option><option value="motor_ligado">Motor ligado, carro parado</option></select></label>
+      <label>Aviso para mostrar antes do teste (opcional)<input type="text" id="ftAviso" placeholder="Ex.: mãos longe da ventoinha"></label>
+      <p id="ftErros" class="vermelho" style="font-size:14px"></p>
+      <div class="linha2"><button id="btnFtCancelar" class="btn sec">Cancelar</button><button id="btnFtSalvar" class="btn">Salvar</button></div>
+    </div>
+    <div class="card">
+      <h2>Aprender com outro scanner</h2>
+      <p>Ligue este adaptador e outro scanner ao mesmo tempo, com um <b>cabo divisor OBD (Y)</b>. Toque em "Começar a escutar" e faça o teste de atuador no outro scanner: o app mostra os comandos que ele enviou, e você salva como teste seu.</p>
+      <p style="font-size:13px">Muitos ELM327 baratos não dão conta de escutar a rede (aparece "memória cheia"). Funciona melhor com vLinker ou OBDLink.</p>
+      <p id="capInfo" style="font-size:13px"></p>
+      <div id="listaCaptura"></div>
+      <button id="btnCaptura" class="btn sec" disabled>Começar a escutar</button>
+    </div>
+  </section>
+
   <!-- VEÍCULO -->
   <section id="aba-veiculo">
     <div class="card">
@@ -276,6 +337,23 @@
   </section>
 </main>
 
+<div id="painelTeste">
+  <div style="color:var(--sub)">Acionando</div>
+  <h3 id="ptNome"></h3>
+  <div id="ptModulo" style="color:var(--sub);font-size:14px"></div>
+  <div id="ptTempo">0</div>
+  <p id="ptAviso" style="max-width:340px"></p>
+  <button id="btnPararTeste" class="btn">PARAR AGORA</button>
+</div>
+
+<div id="modalTeste" class="modal">
+  <div class="caixa">
+    <h3 id="mtTitulo">Executar teste?</h3>
+    <ul id="mtLista"></ul>
+    <div class="linha2"><button id="btnMtCancelar" class="btn sec">Cancelar</button><button id="btnMtConfirmar" class="btn perigo">Executar</button></div>
+  </div>
+</div>
+
 <div id="modalMod" class="modal">
   <div class="caixa">
     <h3 id="modalModTitulo">Apagar os erros?</h3>
@@ -306,7 +384,8 @@
 // ===== Interface =====
 const $ = id => document.getElementById(id);
 let elm = null, transporte = null, ehCAN = true, suportados = [], aoVivo = false, demo = false;
-const BOTOES = ['btnLer', 'btnApagar', 'btnAoVivo', 'btnGravar', 'btnInfo', 'btnVarrer', 'btnProntidao', 'btnRepouso', 'btnPartida', 'btnCarga'];
+const BOTOES = ['btnLer', 'btnApagar', 'btnAoVivo', 'btnGravar', 'btnInfo', 'btnVarrer', 'btnProntidao', 'btnRepouso', 'btnPartida', 'btnCarga',
+  'btnModo08', 'btnCaptura'];
 // Últimas leituras, usadas no relatório
 const dados = { erros: null, mil: null, freeze: null, prontidao: null, bateria: {}, info: {}, extras: [] };
 
@@ -368,6 +447,7 @@ async function conectarCom(t, ehDemo) {
     habilitar(true);
     aviso(demo ? 'Modo demonstração ativo. Os dados são simulados.' : 'Conectado ao carro!', 'ok');
     montarGrade();
+    desenharTestes();
     irPara('erros');
     await lerCodigos();
     await atualizarInfo();
@@ -412,10 +492,13 @@ $('btnConectar').onclick = async () => {
 
 async function desconectar(silencioso) {
   aoVivo = false;
+  if (testeAtivo) await pararTeste('desconectado');
+  if (capturando) { capturando = false; $('btnCaptura').textContent = 'Começar a escutar'; }
   $('btnAoVivo').textContent = 'Iniciar leitura';
   try { await transporte?.fechar?.(); } catch (e) {}
   elm = null; transporte = null;
   habilitar(false);
+  desenharTestes();
   estado('Desconectado');
   if (!silencioso) aviso('Desconectado.');
 }
@@ -839,6 +922,249 @@ $('btnCarga').onclick = async () => {
   } catch (e) { aviso('Erro na medição: ' + e.message, 'erro'); }
   finally { pronto(btn); }
 };
+
+// ---- Atuadores ----
+let testeAtivo = null, capturando = false, editando = null;
+const EXEMPLOS_DEMO = [
+  { nome: 'Ventoinha (exemplo do modo demonstração)', modulo: { nome: 'Motor', tx: '7E0', rx: '7E8' }, tipo: 'io', id: 'F010', ligar: '0301',
+    duracao: 5, condicao: 'motor_ligado', aviso: 'Mãos e roupas longe da ventoinha.', demo: true },
+  { nome: 'Bomba do ABS (exemplo do modo demonstração)', modulo: { nome: 'ABS / ESP', tx: '713', rx: '77D' }, tipo: 'rotina', id: '0203', ligar: '05',
+    duracao: 3, condicao: 'parado', aviso: 'A bomba faz barulho alto: é normal.', demo: true },
+];
+const COND = { parado: 'carro parado', motor_desligado: 'motor desligado e ignição ligada', motor_ligado: 'motor ligado e carro parado' };
+
+function lerTestes() { try { return JSON.parse(localStorage.getItem('testes') || '[]'); } catch (e) { return []; } }
+function salvarTestes(l) { try { localStorage.setItem('testes', JSON.stringify(l)); } catch (e) { aviso('Não deu para salvar os testes neste navegador.', 'erro'); } }
+function todosTestes() { return [...(demo ? EXEMPLOS_DEMO : []), ...lerTestes()]; }
+
+function desenharTestes() {
+  const lista = todosTestes();
+  if (!lista.length) { $('listaTestes').innerHTML = '<div class="vazio">Nenhum teste cadastrado. Cadastre um ou aprenda com outro scanner (abaixo).</div>'; return; }
+  $('listaTestes').innerHTML = lista.map((t, i) => {
+    const idx = t.demo ? -1 : i - (demo ? EXEMPLOS_DEMO.length : 0);
+    return `<div class="teste"><div><b>${esc(t.nome)}</b><small>${esc(t.modulo.nome || 'Módulo')} (${esc(t.modulo.tx)}) · ${t.tipo === 'io' ? 'saída' : 'rotina'} ${esc(t.id)} · até ${t.duracao} s · ${esc(COND[t.condicao])}</small></div>
+      <div class="acoes">${t.demo ? '' : `<button class="btn sec" data-editar="${idx}">✎</button>`}<button class="btn" data-rodar="${i}" ${elm ? '' : 'disabled'}>▶</button></div></div>`;
+  }).join('');
+  document.querySelectorAll('[data-rodar]').forEach(b => b.onclick = () => pedirTeste(todosTestes()[+b.dataset.rodar]));
+  document.querySelectorAll('[data-editar]').forEach(b => b.onclick = () => abrirForm(lerTestes()[+b.dataset.editar], +b.dataset.editar));
+}
+
+function abrirForm(t, idx) {
+  editando = idx ?? null;
+  const mods = OBD.MARCAS[$('selMarca').value].modulos;
+  $('ftModulo').innerHTML = mods.map((m, i) => `<option value="${i}">${esc(m.nome)} (${m.tx})</option>`).join('') + '<option value="outro">Outro endereço…</option>';
+  t = t || { nome: '', tipo: 'io', id: '', ligar: '03', duracao: 5, condicao: 'parado', aviso: '' };
+  const i = t.modulo ? mods.findIndex(m => m.tx === t.modulo.tx && m.rx === t.modulo.rx) : 0;
+  $('ftModulo').value = i >= 0 ? String(i) : 'outro';
+  $('ftTx').value = t.modulo?.tx || ''; $('ftRx').value = t.modulo?.rx || '';
+  $('ftEnd').style.display = $('ftModulo').value === 'outro' ? '' : 'none';
+  $('ftNome').value = t.nome; $('ftTipo').value = t.tipo; $('ftId').value = t.id; $('ftLigar').value = t.ligar;
+  $('ftDur').value = t.duracao; $('ftCond').value = t.condicao; $('ftAviso').value = t.aviso || '';
+  $('ftErros').textContent = '';
+  $('formTitulo').textContent = editando !== null ? 'Editar teste' : 'Cadastrar teste';
+  $('btnFtCancelar').textContent = editando !== null ? 'Excluir' : 'Cancelar';
+  $('formTeste').style.display = '';
+  $('formTeste').scrollIntoView({ behavior: 'smooth' });
+}
+$('ftModulo').onchange = () => { $('ftEnd').style.display = $('ftModulo').value === 'outro' ? '' : 'none'; };
+$('btnNovoTeste').onclick = () => abrirForm();
+$('btnFtCancelar').onclick = () => {
+  if (editando !== null && confirm('Excluir este teste?')) { const l = lerTestes(); l.splice(editando, 1); salvarTestes(l); desenharTestes(); }
+  $('formTeste').style.display = 'none';
+};
+$('btnFtSalvar').onclick = () => {
+  const v = $('ftModulo').value, mods = OBD.MARCAS[$('selMarca').value].modulos;
+  const modulo = v === 'outro' ? { nome: 'Módulo ' + OBD.limparHex($('ftTx').value), tx: OBD.limparHex($('ftTx').value), rx: OBD.limparHex($('ftRx').value) } : { ...mods[+v] };
+  const t = { nome: $('ftNome').value.trim(), modulo, tipo: $('ftTipo').value, id: OBD.limparHex($('ftId').value), ligar: OBD.limparHex($('ftLigar').value),
+    duracao: Number($('ftDur').value), condicao: $('ftCond').value, aviso: $('ftAviso').value.trim() };
+  const erros = OBD.validarTeste(t);
+  if (erros.length) { $('ftErros').innerHTML = erros.map(esc).join('<br>'); return; }
+  const l = lerTestes();
+  if (editando !== null) l[editando] = t; else l.push(t);
+  salvarTestes(l); desenharTestes();
+  $('formTeste').style.display = 'none';
+  aviso('Teste "' + t.nome + '" salvo.', 'ok');
+};
+$('btnExportTestes').onclick = () => {
+  const l = lerTestes();
+  if (!l.length) { aviso('Nenhum teste seu para exportar.', 'erro'); return; }
+  baixar(new Blob([JSON.stringify({ app: 'scanner-obd2', testes: l }, null, 2)], { type: 'application/json' }), 'testes-atuadores.json');
+};
+$('btnImportTestes').onclick = () => $('arqTestes').click();
+$('arqTestes').onchange = async () => {
+  const f = $('arqTestes').files[0]; $('arqTestes').value = '';
+  if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    const novos = (Array.isArray(j) ? j : j.testes || []).filter(t => !OBD.validarTeste(t).length);
+    if (!novos.length) throw new Error('nenhum teste válido no arquivo');
+    salvarTestes([...lerTestes(), ...novos.map(t => ({ ...t, demo: undefined }))]); desenharTestes();
+    aviso(novos.length + ' teste(s) importado(s).', 'ok');
+  } catch (e) { aviso('Não deu para importar: ' + e.message, 'erro'); }
+};
+
+// Confirmação antes de acionar
+let testePedido = null;
+function pedirTeste(t) {
+  if (!elm) return;
+  testePedido = t;
+  $('mtTitulo').textContent = 'Executar "' + t.nome + '"?';
+  $('mtLista').innerHTML = [
+    `Condição: <b>${esc(COND[t.condicao])}</b>. O app confere antes de começar.`,
+    `Fica acionado por até <b>${t.duracao} s</b>. Toque em PARAR a qualquer momento.`,
+    'Mantenha mãos, ferramentas e roupas longe de peças móveis (ventoinha, correias).',
+    t.aviso ? '<b>' + esc(t.aviso) + '</b>' : null,
+    t.demo ? 'Exemplo do modo demonstração: nada é acionado de verdade.' : 'Teste cadastrado por você: confira se o código é o certo para este carro.',
+  ].filter(Boolean).map(x => `<li>${x}</li>`).join('');
+  $('modalTeste').classList.add('mostrar');
+}
+$('btnMtCancelar').onclick = () => $('modalTeste').classList.remove('mostrar');
+$('btnMtConfirmar').onclick = () => { $('modalTeste').classList.remove('mostrar'); executarTeste(testePedido); };
+
+async function conferirCondicao(cond) {
+  const vel = suportados.includes('0D') ? OBD.lerPID(await elm.comando('010D').catch(() => ''), '0D') : null;
+  const rpm = suportados.includes('0C') ? OBD.lerPID(await elm.comando('010C').catch(() => ''), '0C') : null;
+  if (vel === null || rpm === null) return 'Não deu para confirmar velocidade e rotação pelo carro, então o teste não foi feito.';
+  if (vel > 0) return 'O carro precisa estar parado (velocidade lida: ' + vel + ' km/h).';
+  if (cond === 'motor_desligado' && rpm > 100) return 'Desligue o motor (deixe só a ignição ligada) e tente de novo.';
+  if (cond === 'motor_ligado' && rpm < 400) return 'Ligue o motor e tente de novo.';
+  return null;
+}
+
+async function executarTeste(t) {
+  if (!elm || testeAtivo) return;
+  await pararAoVivo();
+  travarOutros(true);
+  const cmds = OBD.comandosTeste(t);
+  try {
+    await elm.voltarOBD();
+    const problema = await conferirCondicao(t.condicao);
+    if (problema) { aviso(problema, 'erro'); return; }
+    const r = await elm.acionar(t.modulo, cmds);
+    if (!r.ok) {
+      await elm.desacionar(t.modulo, cmds);
+      aviso(`"${t.nome}" não foi acionado: ${r.motivo}.`, 'erro');
+      return;
+    }
+    testeAtivo = { t, cmds, fim: Date.now() + t.duracao * 1000 };
+    $('ptNome').textContent = t.nome; $('ptModulo').textContent = (t.modulo.nome || '') + ' (' + t.modulo.tx + ')';
+    $('ptAviso').textContent = t.aviso || 'Toque em PARAR AGORA para desligar.';
+    $('painelTeste').classList.add('mostrar');
+    let ultimoManter = Date.now();
+    while (testeAtivo && Date.now() < testeAtivo.fim) {
+      $('ptTempo').textContent = Math.ceil((testeAtivo.fim - Date.now()) / 1000);
+      if (Date.now() - ultimoManter > 2000) { await elm.manter(); ultimoManter = Date.now(); }
+      await new Promise(res => setTimeout(res, 150));
+    }
+    if (testeAtivo) await pararTeste('tempo');
+  } catch (e) {
+    aviso('Erro no teste: ' + e.message, 'erro');
+    if (testeAtivo) await pararTeste('erro');
+    else await elm?.desacionar(t.modulo, cmds).catch(() => {});
+  } finally {
+    await elm?.voltarOBD();
+    travarOutros(false);
+    if (!elm) habilitar(false);
+  }
+}
+
+async function pararTeste(motivo) {
+  const a = testeAtivo;
+  if (!a) return;
+  testeAtivo = null;
+  $('ptTempo').textContent = '…';
+  let ok = false;
+  try { ok = elm ? await elm.desacionar(a.t.modulo, a.cmds) : false; } catch (e) {}
+  $('painelTeste').classList.remove('mostrar');
+  if (ok) aviso(`"${a.t.nome}" ${motivo === 'tempo' ? 'terminou' : 'parado'}: o controle voltou para o módulo.`, 'ok');
+  else aviso(`O módulo não confirmou o desligamento de "${a.t.nome}". Por segurança, desligue a ignição por 10 segundos.`, 'erro');
+}
+$('btnPararTeste').onclick = () => pararTeste('botao');
+document.addEventListener('visibilitychange', () => { if (document.hidden && testeAtivo) pararTeste('saiu'); });
+
+// Testes padrão (modo 08)
+const NOMES_MODO08 = { '01': 'Vedação do canister para teste de vazamento' };
+$('btnModo08').onclick = async () => {
+  const btn = $('btnModo08'); carregando(btn, 'Verificando…');
+  try {
+    await pararAoVivo();
+    const tids = (await elm.testesModo08()).filter(t => NOMES_MODO08[t]);
+    $('listaModo08').innerHTML = tids.length ? tids.map(t => `<div class="teste"><div><b>${NOMES_MODO08[t]}</b><small>Teste padrão OBD2 nº ${t} · a central controla e encerra sozinha</small></div>
+      <div class="acoes"><button class="btn" data-m08="${t}">▶</button></div></div>`).join('')
+      : '<div class="vazio">Este carro não oferece testes padrão OBD2.</div>';
+    document.querySelectorAll('[data-m08]').forEach(b => b.onclick = async () => {
+      if (!confirm('Executar "' + NOMES_MODO08[b.dataset.m08] + '"? Motor desligado e ignição ligada.')) return;
+      const ok = await elm.executarModo08(b.dataset.m08).catch(() => false);
+      aviso(ok ? 'A central aceitou o teste e vai executá-lo.' : 'A central recusou o teste (confira motor desligado e ignição ligada).', ok ? 'ok' : 'erro');
+    });
+  } catch (e) { aviso('Erro: ' + e.message, 'erro'); }
+  finally { pronto(btn); }
+};
+
+// Aprender com outro scanner (monitor da rede)
+let capturas = [], qtdQuadros = 0;
+function desenharCapturas() {
+  $('capInfo').textContent = capturando ? `Escutando… ${qtdQuadros} mensagens de diagnóstico vistas.` : (qtdQuadros ? `${qtdQuadros} mensagens vistas.` : '');
+  if (!capturas.length) { $('listaCaptura').innerHTML = capturando ? '<div class="vazio">Faça o teste de atuador no outro scanner…</div>' : ''; return; }
+  $('listaCaptura').innerHTML = capturas.map((c, i) => `<div class="cap">
+    <div><b>${c.tipo === 'io' ? 'Controle de saída' : 'Rotina'} ${esc(c.id)}</b> · módulo <code>${esc(c.tx)}</code>${c.rx ? ' → <code>' + esc(c.rx) + '</code>' : ''}</div>
+    <div><code>${esc(c.cmd)}</code> ${c.aceito === true ? '<span class="verde">aceito</span>' : c.aceito === false ? '<span class="vermelho">recusado</span>' : ''}${c.desligou ? ' · <span style="color:var(--sub)">desligamento visto</span>' : ''}</div>
+    ${c.rx ? `<button class="btn sec" data-salvarcap="${i}">Salvar como teste</button>` : '<small style="color:var(--sub)">sem resposta do módulo ainda</small>'}</div>`).join('');
+  document.querySelectorAll('[data-salvarcap]').forEach(b => b.onclick = () => {
+    const c = capturas[+b.dataset.salvarcap];
+    abrirForm({ nome: '', modulo: { nome: 'Módulo ' + c.tx, tx: c.tx, rx: c.rx }, tipo: c.tipo, id: c.id, ligar: c.ligar, duracao: 5, condicao: 'parado', aviso: '' });
+  });
+}
+function aoQuadro(linha) {
+  const q = OBD.decodificarQuadro(linha);
+  if (!q || q.tipo === 'continuacao') return;
+  qtdQuadros++;
+  if (q.teste) {
+    const key = q.id + q.teste.tipo + q.teste.id;
+    let c = capturas.find(x => x.key === key && (q.teste.desligar || x.ligar === q.teste.ligar));
+    if (q.teste.desligar) { if (c) c.desligou = true; }
+    else if (!c) capturas.push(c = { key, tx: q.id, tipo: q.teste.tipo, id: q.teste.id, ligar: q.teste.ligar, cmd: q.dados, rx: null, aceito: null });
+  } else if (q.resposta && (q.servico === '2F' || q.servico === '31')) {
+    const id = q.negativa ? null : (q.servico === '2F' ? q.dados.slice(2, 6) : q.dados.slice(4, 8));
+    const c = [...capturas].reverse().find(x => (id ? x.id === id : true) && (x.tipo === 'io') === (q.servico === '2F') && (!x.rx || x.rx === q.id));
+    if (c) { c.rx = q.id; if (c.aceito === null || !q.negativa) c.aceito = !q.negativa; }
+  }
+  desenharCapturasLento();
+}
+let timerCap = null;
+function desenharCapturasLento() { if (!timerCap) timerCap = setTimeout(() => { timerCap = null; desenharCapturas(); }, 250); }
+
+$('btnCaptura').onclick = async () => {
+  const btn = $('btnCaptura');
+  if (capturando) {
+    btn.disabled = true;
+    await elm?.pararMonitor();
+    return;
+  }
+  await pararAoVivo();
+  capturas = []; qtdQuadros = 0;
+  travarOutros(true);
+  try {
+    await elm.monitorar(aoQuadro, cheio => {
+      capturando = false;
+      btn.textContent = 'Começar a escutar';
+      travarOutros(false);
+      if (!elm) habilitar(false);
+      desenharCapturas();
+      if (cheio) aviso('O adaptador ficou sem memória (muito tráfego na rede) e parou de escutar. Um adaptador melhor (vLinker, OBDLink) resolve.', 'erro');
+      else if (capturas.length) aviso(capturas.length + ' comando(s) de teste capturado(s). Toque em "Salvar como teste".', 'ok');
+    });
+    capturando = true;
+    btn.textContent = '■ Parar de escutar';
+    btn.disabled = false;
+    desenharCapturas();
+  } catch (e) {
+    aviso('Não deu para escutar a rede: ' + e.message, 'erro');
+    travarOutros(false);
+  }
+};
+
+desenharTestes();
 
 // ---- Relatório e histórico ----
 function htmlRelatorio(r) {

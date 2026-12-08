@@ -12,6 +12,7 @@ Funciona com carros de qualquer marca que sigam o padrão OBD2 (no Brasil, carro
 - **Mais de 40 sensores ao vivo** (incluindo sondas lambda, etanol no tanque, pressão da flauta, lambda comandado), com **gráfico** ao tocar no mostrador e **gravação em planilha (CSV)**
 - **Prontidão para inspeção**: mostra quais autotestes da central já terminaram
 - **Teste de bateria e alternador**: repouso, partida e carga
+- **Teste de atuadores** com travas de segurança: confere carro parado e motor ligado/desligado, tempo máximo, botão PARAR sempre visível e devolução do controle ao módulo. Inclui testes padrão OBD2 (modo 08), cadastro de testes (UDS 2F/31), exportar/importar, e **aprender com outro scanner** escutando a rede com um cabo divisor OBD
 - **Relatório de diagnóstico** para salvar em PDF, imprimir ou compartilhar, com **histórico** salvo no aparelho
 - Hodômetro, combustível, distância e tempo desde o apagamento dos códigos (quando o carro informa)
 - Mostra informações do veículo: chassi (VIN), protocolo e tensão da bateria
@@ -37,3 +38,8 @@ Para instalar: abra o endereço do app no Chrome, toque em ⋮ e depois em **Adi
 - Os endereços da Volkswagen são os mais documentados; os das outras marcas ainda precisam ser confirmados em carro real.
 - Fiat e Jeep (endereços de 29 bits): por enquanto, motor e câmbio pelo perfil "Genérico 29 bits".
 - Precisa de um adaptador de boa qualidade (vLinker, OBDLink). Muitos ELM327 clones não aceitam os comandos necessários.
+
+## Teste de atuadores
+- O app não traz códigos de atuadores de fábrica: cada montadora usa os seus, e um código errado pode acionar a peça errada. Os testes vêm do cadastro do usuário ou da captura de outro scanner.
+- Só monta comandos de controle de saída (2F) e rotina (31). Não faz acesso de segurança, gravação de dados nem reprogramação.
+- Peugeot/Citroën: use o Diagbox.

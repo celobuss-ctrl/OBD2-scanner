@@ -552,9 +552,88 @@ const OBD = (() => {
     return WMI[w] || WMI[w.slice(0, 2)] || null;
   }
 
+  // ===== Testes de atuadores =====
+  const HEX = /^[0-9A-F]*$/;
+  function limparHex(t) { return String(t || '').toUpperCase().replace(/[^0-9A-F]/g, ''); }
+
+  // Confere um teste cadastrado. Só monta comandos 2F (controle de saída) e 31 (rotina).
+  function validarTeste(t) {
+    const erros = [];
+    if (!t.nome || !t.nome.trim()) erros.push('Dê um nome ao teste.');
+    const tx = limparHex(t.modulo && t.modulo.tx), rx = limparHex(t.modulo && t.modulo.rx);
+    if (!((tx.length === 3 && rx.length === 3) || (tx.length === 8 && rx.length === 8))) erros.push('Endereço do módulo inválido (3 ou 8 dígitos hexadecimais, pedido e resposta).');
+    if (!['io', 'rotina'].includes(t.tipo)) erros.push('Tipo de teste inválido.');
+    if (limparHex(t.id).length !== 4) erros.push('O identificador (DID/RID) deve ter 4 dígitos hexadecimais, ex.: F1A0.');
+    const lig = limparHex(t.ligar);
+    if (lig.length % 2) erros.push('Os bytes de acionamento devem ter número par de dígitos.');
+    if (lig.length > 16) erros.push('Bytes de acionamento longos demais (máximo 8 bytes).');
+    if (t.tipo === 'io' && (lig.length < 2 || !['01', '02', '03'].includes(lig.slice(0, 2))))
+      erros.push('Para controle de saída, os bytes começam com 03 (ajuste temporário), 02 (congelar) ou 01 (padrão). Ex.: 03 01.');
+    const d = Number(t.duracao);
+    if (!(d >= 1 && d <= 30)) erros.push('Duração entre 1 e 30 segundos.');
+    if (!['parado', 'motor_desligado', 'motor_ligado'].includes(t.condicao)) erros.push('Condição inválida.');
+    return erros;
+  }
+
+  // Comandos de ligar e desligar de um teste
+  function comandosTeste(t) {
+    const id = limparHex(t.id), lig = limparHex(t.ligar);
+    if (t.tipo === 'io') return { ligar: '2F' + id + lig, ok: '6F' + id, desligar: '2F' + id + '00', okDesl: '6F' + id };
+    return { ligar: '3101' + id + lig, ok: '7101' + id, desligar: '3102' + id, okDesl: '7102' + id };
+  }
+
+  // Explica a recusa de um módulo num teste de atuador
+  const NRC_TESTE = {
+    '11': 'este módulo não aceita testes por este método',
+    '12': 'tipo de acionamento não aceito por este módulo',
+    '13': 'bytes de acionamento com tamanho errado para este teste',
+    '22': 'condições não atendidas (motor ligado/desligado, velocidade, temperatura…)',
+    '24': 'sequência errada: o módulo esperava outro passo antes',
+    '31': 'este código de teste não existe neste módulo (ou os valores estão fora da faixa)',
+    '33': 'o módulo exige acesso de segurança, que o app não faz por segurança',
+    '7E': 'teste não permitido nesta sessão', '7F': 'teste não permitido nesta sessão',
+  };
+  function explicarRecusa(raw, servico) {
+    const neg = respostaNegativa(raw, servico);
+    if (neg) return NRC_TESTE[neg.nrc] || neg.texto;
+    const e = erroNaResposta(raw);
+    return e === 'NO DATA' ? 'o módulo não respondeu (endereço errado ou módulo ausente)' : (e || 'resposta inesperada');
+  }
+
+  // ---- Monitor da rede: decodifica os quadros que outro scanner envia ----
+  const SERVICOS = {
+    '10': 'Abrir sessão', '11': 'Reiniciar módulo', '14': 'Apagar erros', '19': 'Ler erros', '22': 'Ler dado', '27': 'Acesso de segurança',
+    '28': 'Controle de comunicação', '2E': 'Gravar dado', '2F': 'Teste de atuador (controle de saída)', '31': 'Rotina',
+    '3E': 'Manter conexão', '85': 'Controle de gravação de erros',
+  };
+  function decodificarQuadro(linha) {
+    const p = String(linha).trim().toUpperCase().split(/\s+/);
+    if (p.length < 3 || !/^([0-9A-F]{3}|[0-9A-F]{8})$/.test(p[0]) || !p.slice(1).every(b => /^[0-9A-F]{2}$/.test(b))) return null;
+    const id = p[0], b = p.slice(1);
+    const pci = parseInt(b[0], 16) >> 4;
+    let dados;
+    if (pci === 0) dados = b.slice(1, 1 + (parseInt(b[0], 16) & 0x0F));
+    else if (pci === 1) dados = b.slice(2);   // primeiro quadro de uma mensagem longa
+    else return { id, tipo: 'continuacao', bytes: b };
+    if (!dados.length) return null;
+    const sid = dados[0], q = { id, bytes: b, dados: dados.join(''), sid };
+    const pos = parseInt(sid, 16);
+    if (pos >= 0x50 && pos <= 0xBF && pos !== 0x7F) { q.resposta = true; q.servico = (pos - 0x40).toString(16).toUpperCase().padStart(2, '0'); }
+    else if (sid === '7F') { q.resposta = true; q.negativa = true; q.servico = dados[1]; q.nrc = dados[2]; }
+    else q.servico = sid;
+    q.nome = SERVICOS[q.servico] || 'Serviço ' + q.servico;
+    if (!q.resposta && q.servico === '2F' && dados.length >= 4) {
+      q.teste = { tipo: 'io', id: dados[1] + dados[2], ligar: dados.slice(3).join(''), desligar: dados[3] === '00' };
+    }
+    if (!q.resposta && q.servico === '31' && dados.length >= 4) {
+      q.teste = { tipo: 'rotina', sub: dados[1], id: dados[2] + dados[3], ligar: dados.slice(4).join(''), desligar: dados[1] !== '01' };
+    }
+    return q;
+  }
+
   return { SPP_UUID, linhas, erroNaResposta, respostasHex, decodificarDTC, lerDTCs, PIDS, lerPID,
     pidsSuportados, statusMIL, lerVIN, descricao, tipoCombustivel, lerFreeze, dtcDoFreeze, PIDS_FREEZE, prontidao, tipoFalha, respostaNegativa, lerDTCsUDS, lerDTCsKWP,
-    MARCAS, marcaPorVIN };
+    MARCAS, marcaPorVIN, limparHex, validarTeste, comandosTeste, explicarRecusa, decodificarQuadro };
 })();
 
 // ===== Driver do ELM327 =====
@@ -566,7 +645,9 @@ class ELM327 {
     this.espera = null;
     this.fila = Promise.resolve();
     this.ehCAN = true;
+    this.monitor = null;
     this.t.aoReceber(txt => {
+      if (this.monitor) { this.receberMonitor(txt); return; }
       this.buffer += txt;
       if (this.buffer.includes('>') && this.espera) {
         const resp = this.buffer;
@@ -661,6 +742,88 @@ class ELM327 {
     return { responde: false, codigos: [] };
   }
 
+  // ---- Testes de atuadores ----
+  async sessaoEstendida() {
+    const r = await this.comando('1003', 4000);
+    return OBD.respostasHex(r).some(h => h.startsWith('5003'));
+  }
+  async acionar(mod, cmds) {
+    await this.mirar(mod);
+    await this.sessaoEstendida();
+    const r = await this.comando(cmds.ligar, 6000);
+    if (OBD.respostasHex(r).some(h => h.startsWith(cmds.ok))) return { ok: true };
+    return { ok: false, motivo: OBD.explicarRecusa(r, cmds.ligar.slice(0, 2)) };
+  }
+  async manter() { await this.comando('3E00', 3000).catch(() => {}); }
+  // Desliga: devolve o controle à central e volta para a sessão normal (que também encerra os testes)
+  async desacionar(mod, cmds) {
+    await this.mirar(mod).catch(() => {});
+    let ok = false;
+    for (let i = 0; i < 2 && !ok; i++) {
+      const r = await this.comando(cmds.desligar, 4000).catch(() => '');
+      ok = OBD.respostasHex(r).some(h => h.startsWith(cmds.okDesl));
+    }
+    await this.comando('1001', 4000).catch(() => {});
+    return ok;
+  }
+
+  // Modo 08 (padrão OBD2): testes que a própria central executa
+  async testesModo08() {
+    const r = await this.comando('0800', 4000).catch(() => '');
+    const h = OBD.respostasHex(r).find(x => x.startsWith('4800'));
+    if (!h || h.length < 12) return [];
+    const bits = parseInt(h.slice(4, 12), 16), out = [];
+    for (let i = 1; i <= 32; i++) if (bits & (1 << (32 - i))) out.push(i.toString(16).toUpperCase().padStart(2, '0'));
+    return out.filter(t => t !== '20');
+  }
+  async executarModo08(tid) {
+    const r = await this.comando('08' + tid + '0000000000', 6000);
+    return OBD.respostasHex(r).some(h => h.startsWith('48' + tid));
+  }
+
+  // ---- Monitor da rede: escuta o que outro scanner conversa com os módulos ----
+  receberMonitor(txt) {
+    const m = this.monitor;
+    m.resto += txt;
+    const fim = m.resto.includes('>');
+    const partes = m.resto.split(/[\r\n]+/);
+    m.resto = fim ? '' : partes.pop();
+    for (const l of partes) {
+      const linha = l.replace('>', '').trim();
+      if (!linha) continue;
+      if (/BUFFER FULL/i.test(linha)) m.cheio = true;
+      else if (!/STOPPED|^OK$|^\?$/i.test(linha)) m.aoQuadro(linha);
+    }
+    if (fim) { this.monitor = null; m.fim(m.cheio); }
+  }
+  async monitorar(aoQuadro, aoTerminar) {
+    await this.voltarOBD();
+    const filtro = this.eh29 ? ['ATCF18DA0000', 'ATCM1FFF0000'] : ['ATCF600', 'ATCM600'];
+    for (const c of ['ATH1', 'ATS1', 'ATCAF0', ...filtro]) await this.ajustar(c);
+    this.alvo = 'monitor';
+    await this.fila;
+    this.monitor = { resto: '', cheio: false, aoQuadro, fim: cheio => { this.restaurarMonitor(); aoTerminar && aoTerminar(cheio); } };
+    await this.t.enviar('ATMA\r');
+  }
+  async pararMonitor() {
+    if (!this.monitor) return;
+    const m = this.monitor, antes = m.fim;
+    await new Promise(res => {
+      const timer = setTimeout(() => { if (this.monitor === m) { this.monitor = null; antes(m.cheio); } res(); }, 2500);
+      m.fim = cheio => { clearTimeout(timer); antes(cheio); res(); };
+      this.t.enviar('\r').catch(() => {});
+    });
+    await this.restaurando;
+  }
+  restaurarMonitor() {
+    const filtro = this.eh29 ? ['ATCF00000000', 'ATCM00000000'] : ['ATCF000', 'ATCM000'];
+    this.restaurando = (async () => {
+      for (const c of [...filtro, 'ATCAF1', 'ATS0', 'ATH0']) await this.comando(c).catch(() => {});
+      this.alvo = 'monitor';
+      await this.voltarOBD();
+    })();
+  }
+
   // Apaga os códigos de uma central. Devolve true se ela confirmou.
   async apagarModulo(mod, protocolo) {
     await this.mirar(mod);
@@ -697,7 +860,13 @@ class ELMSimulado {
   }
   aoReceber(cb) { this.cb = cb; }
   async enviar(txt) {
+    if (this.monitorando) {   // qualquer caractere interrompe o monitor
+      clearInterval(this.monitorando); this.monitorando = null;
+      setTimeout(() => this.cb && this.cb('STOPPED\r\r>'), 30);
+      return;
+    }
     const cmd = txt.trim().toUpperCase().replace(/\s/g, '');
+    if (cmd === 'ATMA') { this.iniciarMonitor(); return; }
     const r = this.responder(cmd);
     setTimeout(() => this.cb && this.cb(r + '\r\r>'), 40 + Math.random() * 60);
   }
@@ -736,6 +905,8 @@ class ELMSimulado {
     if (c === '07') return '47' + this.hx(this.pendentes.length) + this.pendentes.join('');
     if (c === '0A') return '4A00';
     if (c === '04') { this.codigos = []; this.pendentes = []; return '44'; }
+    if (c === '0800') return '480080000000';   // suporta o teste 01 (vedação do canister)
+    if (c.startsWith('0801')) return '4801';
     if (c === '0902') return '014\r0:490201394257\r1:5A5A5A35355A31\r2:4D303132333435';
     const pid = c.slice(2);
     const v = {
@@ -752,11 +923,34 @@ class ELMSimulado {
     if (c.startsWith('01') && v) return '41' + pid + v;
     return 'NO DATA';
   }
+  // Simula outro scanner fazendo um teste de atuador (endereços e códigos FICTÍCIOS)
+  iniciarMonitor() {
+    const seq = [
+      '7E0 02 10 03 55 55 55 55 55', '7E8 06 50 03 00 32 01 F4 AA',
+      '7E0 05 2F F0 10 03 01 55 55', '7E8 05 6F F0 10 03 01 AA AA',
+      '7E0 02 3E 00 55 55 55 55 55', '7E8 02 7E 00 AA AA AA AA AA',
+      '7E0 04 2F F0 10 00 55 55 55', '7E8 04 6F F0 10 00 AA AA AA',
+      '713 05 31 01 02 03 05 55 55', '77D 04 71 01 02 03 AA AA AA',
+      '713 04 31 02 02 03 55 55 55', '77D 04 71 02 02 03 AA AA AA',
+      '7E0 02 10 01 55 55 55 55 55', '7E8 06 50 01 00 32 01 F4 AA',
+    ];
+    let i = 0;
+    this.monitorando = setInterval(() => { this.cb && this.cb(seq[i++ % seq.length] + '\r'); }, 120);
+  }
   // Resposta de uma central específica (UDS), com quadros múltiplos como o ELM mostra
   responderModulo(c) {
     const motor = this.tx === '7E0';
     if (!motor && !(this.tx in this.modulos)) return 'NO DATA';
-    if (c === '1003' || c === '1001') return '50' + c.slice(2);
+    if (c === '1003' || c === '1001') return '50' + c.slice(2) + '003201F4';
+    if (c === '3E00') return '7E00';
+    if (c.startsWith('2F')) {
+      if (!motor || c.slice(2, 6) !== 'F010') return '7F2F31';
+      return '6F' + c.slice(2);
+    }
+    if (c.startsWith('3101') || c.startsWith('3102')) {
+      if (this.tx !== '713' || c.slice(4, 8) !== '0203') return '7F3131';
+      return '71' + c.slice(2, 8);
+    }
     if (c.startsWith('14')) {
       if (motor) { this.codigos = []; this.pendentes = []; } else this.modulos[this.tx] = [];
       return '54';

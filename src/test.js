@@ -108,3 +108,53 @@ for (const [k, m] of Object.entries(OBD.MARCAS)) for (const mod of m.modulos) as
   assert.strictEqual(OBD.lerPID('41 52 45\r>', '52'), 0x45 * 100 / 255);
   assert.strictEqual(OBD.tipoCombustivel('41 51 0B\r>'), 'Bicombustível etanol');
 }
+
+// Testes de atuadores
+{
+  const t = { nome: 'Ventoinha', modulo: { tx: '7E0', rx: '7E8' }, tipo: 'io', id: 'f0 10', ligar: '03 01', duracao: 5, condicao: 'motor_ligado' };
+  assert.deepStrictEqual(OBD.validarTeste(t), []);
+  assert.deepStrictEqual(OBD.comandosTeste(t), { ligar: '2FF0100301', ok: '6FF010', desligar: '2FF01000', okDesl: '6FF010' });
+  assert.ok(OBD.validarTeste({ ...t, ligar: '0401' }).length, 'controle 04 não é aceito');
+  assert.ok(OBD.validarTeste({ ...t, duracao: 60 }).length);
+  assert.ok(OBD.validarTeste({ ...t, modulo: { tx: '7E0', rx: '18DAF110' } }).length);
+  const r = { ...t, tipo: 'rotina', id: '0203', ligar: '05' };
+  assert.deepStrictEqual(OBD.validarTeste(r), []);
+  assert.deepStrictEqual(OBD.comandosTeste(r), { ligar: '3101020305', ok: '71010203', desligar: '31020203', okDesl: '71020203' });
+  assert.ok(OBD.explicarRecusa('7F2F33\r>', '2F').includes('segurança'));
+  assert.ok(OBD.explicarRecusa('NO DATA\r>', '2F').includes('não respondeu'));
+  const q = OBD.decodificarQuadro('7E0 05 2F F0 10 03 01 55 55');
+  assert.deepStrictEqual([q.id, q.servico, q.teste.id, q.teste.ligar, q.teste.desligar], ['7E0', '2F', 'F010', '0301', false]);
+  assert.strictEqual(OBD.decodificarQuadro('7E0 04 2F F0 10 00 55 55 55').teste.desligar, true);
+  const resp = OBD.decodificarQuadro('7E8 05 6F F0 10 03 01 AA AA');
+  assert.strictEqual(resp.resposta, true); assert.strictEqual(resp.servico, '2F');
+  const rot = OBD.decodificarQuadro('713 05 31 01 02 03 05 55 55');
+  assert.deepStrictEqual([rot.teste.tipo, rot.teste.id, rot.teste.ligar], ['rotina', '0203', '05']);
+  assert.strictEqual(OBD.decodificarQuadro('7E8 03 7F 2F 33 AA AA AA').nrc, '33');
+  assert.strictEqual(OBD.decodificarQuadro('lixo'), null);
+}
+// Atuadores e monitor contra o simulador
+(async () => {
+  const sim = new ELMSimulado(), e = new ELM327(sim);
+  await e.iniciar();
+  const t = { modulo: { tx: '7E0', rx: '7E8' }, tipo: 'io', id: 'F010', ligar: '0301' };
+  const c = OBD.comandosTeste(t);
+  assert.deepStrictEqual(await e.acionar(t.modulo, c), { ok: true });
+  await e.manter();
+  assert.strictEqual(await e.desacionar(t.modulo, c), true);
+  const ruim = await e.acionar(t.modulo, OBD.comandosTeste({ ...t, id: '1234' }));
+  assert.strictEqual(ruim.ok, false); assert.ok(ruim.motivo.includes('não existe'));
+  await e.voltarOBD();
+  assert.deepStrictEqual(await e.testesModo08(), ['01']);
+  assert.strictEqual(await e.executarModo08('01'), true);
+  const quadros = [];
+  let terminou = null;
+  await e.monitorar(l => quadros.push(l), cheio => { terminou = cheio; });
+  await new Promise(r => setTimeout(r, 1000));
+  await e.pararMonitor();
+  assert.ok(quadros.length >= 5, 'monitor recebeu quadros');
+  assert.strictEqual(terminou, false);
+  assert.ok(quadros.map(OBD.decodificarQuadro).some(q => q && q.teste), 'achou comando de teste');
+  const rpm = OBD.lerPID(await e.comando('010C'), '0C');
+  assert.ok(rpm > 500, 'OBD funciona depois do monitor');
+  console.log('TESTES DE ATUADORES PASSARAM');
+})().catch(err => { console.error(err); process.exit(1); });
