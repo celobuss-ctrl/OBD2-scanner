@@ -39,7 +39,22 @@ assert.strictEqual(OBD.lerVIN('014\r0:490201394257\r1:5A5A5A35355A31\r2:4D303132
 // Descriptions
 assert.ok(OBD.descricao('P0301').includes('cilindro 1'));
 assert.ok(OBD.descricao('P1234').includes('fabricante'));
-assert.ok(OBD.descricao('C0035').includes('Chassi'));
+assert.ok(OBD.descricao('C0399').includes('Chassi'));
+
+// UDS (módulos)
+const abs = OBD.lerDTCsUDS('00B\r0:5902FF403113\r1:09403A2908\r\r>');
+assert.deepStrictEqual(abs.map(d => d.codigo + '-' + d.ftb + ' ' + d.situacao), ['C0031-13 ativo', 'C003A-29 memorizado']);
+assert.ok(OBD.descricao('C0031').includes('dianteira esquerda'));
+assert.ok(OBD.tipoFalha('13').includes('aberto'));
+assert.deepStrictEqual(OBD.lerDTCsUDS('5902FF\r>'), []);
+assert.deepStrictEqual(OBD.lerDTCsUDS('7F1978\r5902FF03010009\r>').map(d => d.codigo), ['P0301']);
+assert.strictEqual(OBD.respostaNegativa('7F1978\r7F1931\r>', '19').nrc, '31');
+assert.strictEqual(OBD.respostaNegativa('7F1978\r>', '19'), null);
+assert.deepStrictEqual(OBD.lerDTCsKWP('58025035E0C12100\r>').map(d => d.codigo + ' ' + d.situacao), ['C1035 ativo', 'U0121 memorizado']);
+assert.strictEqual(OBD.marcaPorVIN('9BWZZZ55Z1M012345'), 'vw');
+assert.strictEqual(OBD.marcaPorVIN('9362ABCD'), 'psa');
+assert.strictEqual(OBD.marcaPorVIN('XXX'), null);
+for (const [k, m] of Object.entries(OBD.MARCAS)) for (const mod of m.modulos) assert.ok(/^[0-9A-F]{3}$/.test(mod.tx) && /^[0-9A-F]{3}$/.test(mod.rx), k);
 
 // Full flow against the simulator
 (async () => {
@@ -61,5 +76,18 @@ assert.ok(OBD.descricao('C0035').includes('Chassi'));
   // Parallel calls are queued, not mixed up
   const [a, b] = await Promise.all([elm.comando('010D'), elm.comando('0105')]);
   assert.ok(a.startsWith('410D') && b.startsWith('4105'));
+  // Varredura de módulos (perfil VW do simulador)
+  const mods = Object.fromEntries(OBD.MARCAS.vw.modulos.map(m => [m.nome, m]));
+  const rAbs = await elm.lerModulo(mods['ABS / ESP']);
+  assert.strictEqual(rAbs.responde, true);
+  assert.deepStrictEqual(rAbs.codigos.map(d => d.codigo), ['C0031', 'C003A']);
+  assert.deepStrictEqual((await elm.lerModulo(mods['Airbag'])).codigos, []);
+  assert.strictEqual((await elm.lerModulo(mods['Gateway'])).responde, false);
+  assert.deepStrictEqual((await elm.lerModulo(mods['Painel'])).codigos.map(d => d.codigo + '-' + d.ftb), ['U0121-87']);
+  assert.strictEqual(await elm.apagarModulo(mods['ABS / ESP'], 'UDS'), true);
+  assert.deepStrictEqual((await elm.lerModulo(mods['ABS / ESP'])).codigos, []);
+  await elm.voltarOBD();
+  const rpm2 = OBD.lerPID(await elm.comando('010C'), '0C');
+  assert.ok(rpm2 > 500, 'OBD volta a funcionar depois da varredura');
   console.log('TODOS OS TESTES PASSARAM');
 })().catch(e => { console.error(e); process.exit(1); });

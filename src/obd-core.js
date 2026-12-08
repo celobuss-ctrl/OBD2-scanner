@@ -233,8 +233,168 @@ const OBD = (() => {
     return fam ? `${fam} – sem descrição detalhada` : `${tipo} – sem descrição detalhada`;
   }
 
+  // ===== Módulos (ABS, airbag, câmbio, carroceria…) =====
+
+  // Códigos de chassi (C) e carroceria (B) mais comuns
+  Object.assign(DESCRICOES, {
+    C0031: 'Sensor de velocidade da roda dianteira esquerda', C0034: 'Sensor de velocidade da roda dianteira direita',
+    C0037: 'Sensor de velocidade da roda traseira esquerda', C003A: 'Sensor de velocidade da roda traseira direita',
+    C0035: 'Sensor de velocidade da roda dianteira esquerda (padrão GM e outros)',
+    C0040: 'Sensor de velocidade da roda dianteira direita (padrão GM e outros)',
+    C0045: 'Sensor de velocidade da roda traseira esquerda (padrão GM e outros)',
+    C0050: 'Sensor de velocidade da roda traseira direita (padrão GM e outros)',
+    C0110: 'Motor da bomba do ABS – circuito', C0121: 'Relé das válvulas do ABS – circuito',
+    C0131: 'Sensor de pressão do freio – circuito', C0196: 'Sensor de giro (yaw rate) – circuito',
+    C0200: 'Sensor de velocidade da roda dianteira direita (padrão Chrysler e outros)',
+    C0455: 'Sensor de torque da direção – circuito', C0460: 'Sensor de ângulo da direção – circuito',
+    C0710: 'Sensor de ângulo da direção – sinal',
+    B0001: 'Airbag do motorista – acionamento estágio 1', B0002: 'Airbag do motorista – acionamento estágio 2',
+    B0010: 'Airbag do passageiro – acionamento estágio 1', B0011: 'Airbag do passageiro – acionamento estágio 2',
+    B0020: 'Airbag lateral esquerdo – acionamento', B0028: 'Airbag lateral direito – acionamento',
+    B0050: 'Sensor do cinto do motorista', B0052: 'Sensor do cinto do passageiro',
+    B0081: 'Sensor de ocupação do banco do passageiro', B1000: 'Central eletrônica – falha interna (fabricante)',
+  });
+  Object.assign(FAMILIAS, {
+    C00: 'Freios / ABS (sensores de roda e válvulas)', C01: 'Freios / ABS / controle de estabilidade',
+    C02: 'Freios / ABS', C04: 'Direção', C05: 'Direção / suspensão', C07: 'Direção / estabilidade',
+    B00: 'Airbag e cintos de segurança', B01: 'Carroceria – conforto e iluminação', B02: 'Carroceria',
+    U00: 'Rede de comunicação', U01: 'Comunicação com outros módulos', U02: 'Comunicação com outros módulos',
+    U03: 'Software / configuração dos módulos', U04: 'Dados inválidos recebidos de outro módulo',
+  });
+
+  // Terceiro byte do código UDS: o tipo de falha (SAE J2012 / ISO 14229)
+  const TIPO_FALHA = {
+    '00': 'sem detalhe', '01': 'falha elétrica', '02': 'falha no sinal', '04': 'falha interna do sistema',
+    '05': 'falha de programação', '07': 'falha mecânica', '08': 'falha de mensagem/sinal na rede',
+    '11': 'curto com o terra (negativo)', '12': 'curto com o positivo (bateria)', '13': 'circuito aberto (fio rompido ou conector solto)',
+    '14': 'curto com o terra ou circuito aberto', '15': 'curto com o positivo ou circuito aberto',
+    '16': 'tensão abaixo do limite', '17': 'tensão acima do limite', '19': 'corrente acima do limite',
+    '1C': 'tensão fora da faixa', '1D': 'corrente fora da faixa', '1E': 'resistência fora da faixa',
+    '21': 'sinal abaixo do mínimo', '22': 'sinal acima do máximo', '23': 'sinal travado em baixo', '24': 'sinal travado em alto',
+    '26': 'sinal varia devagar demais', '27': 'sinal varia rápido demais', '28': 'sinal com desvio (calibração do zero)',
+    '29': 'sinal inválido', '2F': 'sinal irregular (falhando)', '31': 'sem sinal', '36': 'frequência baixa demais',
+    '37': 'frequência alta demais', '38': 'frequência incorreta', '41': 'erro de checksum', '42': 'erro de memória',
+    '44': 'erro de memória de dados', '45': 'erro de memória de programa', '46': 'erro de memória de calibração',
+    '47': 'falha no watchdog', '48': 'erro de supervisão do software', '49': 'falha eletrônica interna',
+    '4B': 'temperatura alta demais', '51': 'não programado', '54': 'calibração ausente', '55': 'não configurado',
+    '56': 'configuração inválida', '62': 'sinais não batem entre si', '64': 'sinal não plausível',
+    '71': 'atuador travado', '72': 'atuador travado aberto', '73': 'atuador travado fechado', '74': 'atuador patinando',
+    '75': 'parada de emergência', '77': 'posição comandada não alcançada', '7B': 'nível de fluido baixo',
+    '81': 'mensagem inválida recebida', '82': 'contador de mensagem incorreto', '83': 'checksum da mensagem incorreto',
+    '86': 'sinal inválido recebido', '87': 'mensagem ausente (módulo não responde na rede)', '88': 'rede desligada (bus off)',
+    '92': 'desempenho ou resposta incorreta', '93': 'sem operação', '94': 'operação inesperada', '96': 'falha interna do componente',
+    '97': 'operação do componente obstruída ou bloqueada', '98': 'temperatura acima do limite',
+  };
+  function tipoFalha(ftb) { return ftb ? (TIPO_FALHA[ftb.toUpperCase()] || null) : null; }
+
+  const NRC = {
+    '10': 'recusado', '11': 'função não suportada', '12': 'sub-função não suportada', '13': 'tamanho de mensagem incorreto',
+    '22': 'condições não atendidas', '31': 'parâmetro fora da faixa', '33': 'acesso de segurança negado',
+    '7E': 'não suportado nesta sessão', '7F': 'não suportado nesta sessão',
+  };
+
+  // Procura resposta negativa "7F <serviço> <código>" (ignora o 78 = "aguarde")
+  function respostaNegativa(raw, servico) {
+    for (const r of respostasHex(raw)) {
+      if (r.startsWith('7F' + servico) && r.length >= 6) {
+        const nrc = r.slice(4, 6);
+        if (nrc !== '78') return { nrc, texto: NRC[nrc] || 'erro ' + nrc };
+      }
+    }
+    return null;
+  }
+
+  function classificarStatus(st) {
+    if (st & 0x01) return 'ativo';
+    if (st & 0x08) return 'memorizado';
+    if (st & 0x04) return 'pendente';
+    return 'histórico';
+  }
+
+  // UDS 0x19 02 -> 59 02 <máscara> [DTC alto, DTC meio, tipo de falha, status]...
+  function lerDTCsUDS(raw) {
+    const out = [];
+    for (const r of respostasHex(raw)) {
+      if (!r.startsWith('5902')) continue;
+      const d = r.slice(6);
+      for (let k = 0; k + 8 <= d.length; k += 8) {
+        const bloco = d.slice(k, k + 8);
+        const st = parseInt(bloco.slice(6, 8), 16);
+        if (bloco.slice(0, 6) === '000000' || !(st & 0x8F)) continue;
+        const codigo = decodificarDTC(bloco.slice(0, 4));
+        const ftb = bloco.slice(4, 6);
+        if (out.some(o => o.codigo === codigo && o.ftb === ftb)) continue;
+        out.push({ codigo, ftb, status: st, situacao: classificarStatus(st), luz: !!(st & 0x80) });
+      }
+    }
+    return out;
+  }
+
+  // KWP2000 0x18 (carros mais antigos) -> 58 <qtd> [DTC alto, DTC baixo, status]...
+  function lerDTCsKWP(raw) {
+    const out = [];
+    for (const r of respostasHex(raw)) {
+      if (!r.startsWith('58')) continue;
+      const d = r.slice(4);
+      for (let k = 0; k + 6 <= d.length; k += 6) {
+        const bloco = d.slice(k, k + 6);
+        if (bloco.slice(0, 4) === '0000') continue;
+        const st = parseInt(bloco.slice(4, 6), 16);
+        const codigo = decodificarDTC(bloco.slice(0, 4));
+        if (out.some(o => o.codigo === codigo)) continue;
+        // no KWP, o bit 6 indica falha presente agora
+        out.push({ codigo, ftb: null, status: st, situacao: (st & 0x40) ? 'ativo' : 'memorizado', luz: !!(st & 0x80) });
+      }
+    }
+    return out;
+  }
+
+  // Endereços das centrais (CAN 11 bits): pedido -> resposta.
+  // "confirmar": endereços conhecidos, mas ainda não testados por nós em carro real.
+  const M = (nome, tx, rx) => ({ nome, tx, rx });
+  const MARCAS = {
+    generico: { nome: 'Genérico (qualquer marca)', modulos: [
+      M('Motor', '7E0', '7E8'), M('Câmbio', '7E1', '7E9'), M('Módulo 7E2', '7E2', '7EA'), M('Módulo 7E3', '7E3', '7EB'),
+      M('Módulo 7E4', '7E4', '7EC'), M('Módulo 7E5', '7E5', '7ED'), M('Módulo 7E6', '7E6', '7EE'), M('Módulo 7E7', '7E7', '7EF')] },
+    vw: { nome: 'Volkswagen / Audi / Seat / Skoda', modulos: [
+      M('Motor', '7E0', '7E8'), M('Câmbio', '7E1', '7E9'), M('ABS / ESP', '713', '77D'), M('Airbag', '715', '77F'),
+      M('Direção elétrica', '712', '77C'), M('Painel', '714', '77E'), M('Carroceria (BCM)', '70E', '778'), M('Gateway', '710', '77A')] },
+    gm: { nome: 'Chevrolet / GM', confirmar: true, modulos: [
+      M('Motor', '7E0', '7E8'), M('Câmbio', '7E2', '7EA'), M('ABS (EBCM)', '243', '643'), M('Airbag (SDM)', '247', '647'),
+      M('Carroceria (BCM)', '241', '641'), M('Painel', '24C', '64C')] },
+    ford: { nome: 'Ford', confirmar: true, modulos: [
+      M('Motor', '7E0', '7E8'), M('Câmbio', '7E1', '7E9'), M('ABS', '760', '768'), M('Airbag', '737', '73F'),
+      M('Direção elétrica', '730', '738'), M('Painel', '720', '728'), M('Carroceria (BCM)', '726', '72E')] },
+    hyundai: { nome: 'Hyundai / Kia', confirmar: true, modulos: [
+      M('Motor', '7E0', '7E8'), M('Câmbio', '7E1', '7E9'), M('ABS / ESC', '7D1', '7D9'), M('Airbag', '7D2', '7DA'),
+      M('Direção elétrica', '7D4', '7DC'), M('Painel', '7C6', '7CE'), M('Carroceria (BCM)', '7A0', '7A8')] },
+    toyota: { nome: 'Toyota', confirmar: true, modulos: [
+      M('Motor', '7E0', '7E8'), M('Câmbio', '7E1', '7E9'), M('ABS / VSC', '7B0', '7B8'), M('Airbag', '780', '788'),
+      M('Direção elétrica', '7A1', '7A9'), M('Painel', '7C0', '7C8')] },
+    renault: { nome: 'Renault / Nissan (Renault)', confirmar: true, modulos: [
+      M('Motor', '7E0', '7E8'), M('ABS', '740', '760'), M('Airbag', '752', '772'), M('Direção elétrica', '742', '762'),
+      M('Painel', '743', '763'), M('Carroceria (UCH)', '745', '765')] },
+    psa: { nome: 'Peugeot / Citroën / DS', confirmar: true, modulos: [
+      M('Motor', '6A8', '688'), M('Câmbio automático', '6A9', '689'), M('ABS / ESP', '6AD', '68D'), M('Airbag', '772', '672'),
+      M('Direção elétrica', '6B5', '695'), M('Painel', '75F', '65F'), M('BSI (carroceria)', '752', '652')] },
+  };
+
+  // Sugere a marca pelas 3 primeiras letras do chassi
+  const WMI = {
+    '9BW': 'vw', WVW: 'vw', WV1: 'vw', WV2: 'vw', '8AW': 'vw', '3VW': 'vw', WAU: 'vw', VSS: 'vw', TMB: 'vw',
+    '9BG': 'gm', '8AG': 'gm', '1G1': 'gm', KL1: 'gm', '9BF': 'ford', '8AF': 'ford', '1FA': 'ford', WF0: 'ford',
+    '9BH': 'hyundai', KMH: 'hyundai', KNA: 'hyundai', '95P': 'hyundai', '9BR': 'toyota', JTD: 'toyota', JTM: 'toyota', JTN: 'toyota',
+    '93Y': 'renault', VF1: 'renault', '8A1': 'renault', '935': 'psa', '936': 'psa', VF3: 'psa', VF7: 'psa', VR3: 'psa', VR7: 'psa', '8AD': 'psa',
+  };
+  function marcaPorVIN(vin) {
+    if (!vin || vin.length < 3) return null;
+    const w = vin.slice(0, 3).toUpperCase();
+    return WMI[w] || WMI[w.slice(0, 2)] || null;
+  }
+
   return { SPP_UUID, linhas, erroNaResposta, respostasHex, decodificarDTC, lerDTCs, PIDS, lerPID,
-    pidsSuportados, statusMIL, lerVIN, descricao };
+    pidsSuportados, statusMIL, lerVIN, descricao, tipoFalha, respostaNegativa, lerDTCsUDS, lerDTCsKWP,
+    MARCAS, marcaPorVIN };
 })();
 
 // ===== Driver do ELM327 =====
@@ -290,6 +450,70 @@ class ELM327 {
     const protocolo = OBD.linhas(await this.comando('ATDP')).join(' ').replace(/^AUTO,\s*/i, '');
     return { versao, protocolo, ehCAN: this.ehCAN, suportados0100: r };
   }
+
+  // ---- Conversa com uma central específica (só em carros com rede CAN) ----
+  async ajustar(cmd) {
+    const r = await this.comando(cmd);
+    if (OBD.erroNaResposta(r) === '?') {
+      const e = new Error('Este adaptador não aceita o comando ' + cmd + '. Para ler outros módulos, use um ELM327 de melhor qualidade (vLinker, OBDLink).');
+      e.adaptador = true;
+      throw e;
+    }
+  }
+
+  async mirar(mod) {
+    if (this.alvo === mod.tx) return;
+    for (const c of ['ATH0', 'ATCAF1', 'ATSH' + mod.tx, 'ATCRA' + mod.rx, 'ATFCSH' + mod.tx, 'ATFCSD300000', 'ATFCSM1', 'ATSTFF']) {
+      await this.ajustar(c);
+    }
+    this.alvo = mod.tx;
+  }
+
+  // Volta ao modo OBD2 normal (motor, pelo endereço geral 7DF)
+  async voltarOBD() {
+    if (!this.alvo) return;
+    for (const c of ['ATCRA', 'ATFCSM0', 'ATSH7DF', 'ATST32']) await this.comando(c).catch(() => {});
+    this.alvo = null;
+  }
+
+  // Lê os códigos de uma central. Devolve { responde, codigos, protocolo, erro }
+  async lerModulo(mod) {
+    await this.mirar(mod);
+    let r = await this.comando('1902FF', 8000);
+    if (OBD.lerDTCsUDS(r).length || OBD.respostasHex(r).some(h => h.startsWith('5902'))) {
+      return { responde: true, protocolo: 'UDS', codigos: OBD.lerDTCsUDS(r) };
+    }
+    const neg = OBD.respostaNegativa(r, '19');
+    if (neg && neg.nrc === '31') {   // alguns módulos não aceitam a máscara FF
+      r = await this.comando('19020D', 8000);
+      if (OBD.respostasHex(r).some(h => h.startsWith('5902'))) return { responde: true, protocolo: 'UDS', codigos: OBD.lerDTCsUDS(r) };
+    }
+    if (!neg || neg.nrc === '11' || neg.nrc === '7F') {
+      // tenta o protocolo antigo (KWP2000)
+      const k = await this.comando('1802FF00', 8000);
+      if (OBD.respostasHex(k).some(h => h.startsWith('58'))) return { responde: true, protocolo: 'KWP2000', codigos: OBD.lerDTCsKWP(k) };
+      if (!neg && OBD.respostaNegativa(k, '18')) return { responde: true, protocolo: 'KWP2000', codigos: [], erro: OBD.respostaNegativa(k, '18').texto };
+    }
+    if (neg) return { responde: true, protocolo: 'UDS', codigos: [], erro: neg.texto };
+    return { responde: false, codigos: [] };
+  }
+
+  // Apaga os códigos de uma central. Devolve true se ela confirmou.
+  async apagarModulo(mod, protocolo) {
+    await this.mirar(mod);
+    const ok = r => OBD.respostasHex(r).some(h => h.startsWith('54'));
+    if (protocolo === 'KWP2000') return ok(await this.comando('14FF00', 8000));
+    let r = await this.comando('14FFFFFF', 8000);
+    if (ok(r)) return true;
+    const neg = OBD.respostaNegativa(r, '14');
+    if (neg && ['22', '7E', '7F'].includes(neg.nrc)) {   // precisa de sessão estendida
+      await this.comando('1003', 4000);
+      r = await this.comando('14FFFFFF', 8000);
+      await this.comando('1001', 4000).catch(() => {});
+      return ok(r);
+    }
+    return false;
+  }
 }
 
 // ===== Simulador (modo demonstração) =====
@@ -299,6 +523,14 @@ class ELMSimulado {
     this.codigos = ['0301', '0171'];   // P0301, P0171
     this.pendentes = ['0420'];         // P0420
     this.ignicao = Date.now();
+    this.tx = '7DF';
+    // Outras centrais (perfil Volkswagen): bytes do DTC + tipo de falha + status
+    this.modulos = {
+      '713': ['40311309', '403A2908'],   // ABS: roda diant. esq. circuito aberto (ativo); traseira dir. sinal inválido (memorizado)
+      '715': [],                         // Airbag sem erros
+      '714': ['C1218708'],               // Painel: sem comunicação com o ABS (memorizado)
+      '7E1': [],                         // Câmbio sem erros
+    };
   }
   aoReceber(cb) { this.cb = cb; }
   async enviar(txt) {
@@ -324,6 +556,8 @@ class ELMSimulado {
     if (c === 'ATRV') return (12.3 + (rpm > 900 ? 1.9 : 0) + Math.random() * 0.1).toFixed(1) + 'V';
     if (c === 'ATDPN') return 'A6';
     if (c === 'ATDP') return 'AUTO, ISO 15765-4 (CAN 11/500)';
+    if (c.startsWith('ATSH')) { this.tx = c.slice(4); return 'OK'; }
+    if (!c.startsWith('AT') && this.tx !== '7DF') return this.responderModulo(c);
     if (c.startsWith('AT')) return 'OK';
     if (c === '0100' || c === '0120' || c === '0140') return '41' + c.slice(2) + this.mascara(parseInt(c.slice(2), 16));
     if (c === '0101') return '4101' + this.hx((this.codigos.length ? 0x80 : 0) | this.codigos.length) + '076504';
@@ -342,6 +576,26 @@ class ELMSimulado {
     }[pid];
     if (c.startsWith('01') && v) return '41' + pid + v;
     return 'NO DATA';
+  }
+  // Resposta de uma central específica (UDS), com quadros múltiplos como o ELM mostra
+  responderModulo(c) {
+    const motor = this.tx === '7E0';
+    if (!motor && !(this.tx in this.modulos)) return 'NO DATA';
+    if (c === '1003' || c === '1001') return '50' + c.slice(2);
+    if (c.startsWith('14')) {
+      if (motor) { this.codigos = []; this.pendentes = []; } else this.modulos[this.tx] = [];
+      return '54';
+    }
+    if (c.startsWith('1902')) {
+      const dtcs = motor ? this.codigos.map(x => x + '0009').concat(this.pendentes.map(x => x + '0004')) : this.modulos[this.tx];
+      const hex = '5902FF' + dtcs.join('');
+      if (hex.length <= 14) return hex;
+      const n = hex.length / 2;
+      let out = n.toString(16).toUpperCase().padStart(3, '0') + '\r0:' + hex.slice(0, 12);
+      for (let i = 12, f = 1; i < hex.length; i += 14, f++) out += '\r' + (f % 16).toString(16).toUpperCase() + ':' + hex.slice(i, i + 14);
+      return out;
+    }
+    return '7F' + c.slice(0, 2) + '11';
   }
 }
 
