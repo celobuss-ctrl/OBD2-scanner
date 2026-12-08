@@ -101,7 +101,91 @@ const OBD = (() => {
     '42': { nome: 'Tensão do módulo', unid: 'V', f: b => (b[0] * 256 + b[1]) / 1000, min: 10, max: 16 },
     '46': { nome: 'Temp. ambiente', unid: '°C', f: b => b[0] - 40, max: 60 },
     '5C': { nome: 'Temp. do óleo', unid: '°C', f: b => b[0] - 40, max: 150 },
+    '08': { nome: 'Ajuste combustível curto (B2)', unid: '%', f: b => (b[0] - 128) * 100 / 128, min: -30, max: 30 },
+    '09': { nome: 'Ajuste combustível longo (B2)', unid: '%', f: b => (b[0] - 128) * 100 / 128, min: -30, max: 30 },
+    '0A': { nome: 'Pressão de combustível', unid: 'kPa', f: b => b[0] * 3, max: 765 },
+    '14': { nome: 'Sonda lambda B1S1', unid: 'V', f: b => b[0] / 200, max: 1.1 },
+    '15': { nome: 'Sonda lambda B1S2', unid: 'V', f: b => b[0] / 200, max: 1.1 },
+    '16': { nome: 'Sonda lambda B1S3', unid: 'V', f: b => b[0] / 200, max: 1.1 },
+    '18': { nome: 'Sonda lambda B2S1', unid: 'V', f: b => b[0] / 200, max: 1.1 },
+    '19': { nome: 'Sonda lambda B2S2', unid: 'V', f: b => b[0] / 200, max: 1.1 },
+    '22': { nome: 'Pressão da flauta (relativa)', unid: 'kPa', f: b => (b[0] * 256 + b[1]) * 0.079, max: 5000 },
+    '23': { nome: 'Pressão da flauta', unid: 'bar', f: b => (b[0] * 256 + b[1]) * 10 / 100, max: 2000 },
+    '2C': { nome: 'EGR comandada', unid: '%', f: b => b[0] * 100 / 255, max: 100 },
+    '2E': { nome: 'Purga do canister', unid: '%', f: b => b[0] * 100 / 255, max: 100 },
+    '3C': { nome: 'Temp. do catalisador', unid: '°C', f: b => (b[0] * 256 + b[1]) / 10 - 40, max: 1000 },
+    '43': { nome: 'Carga absoluta', unid: '%', f: b => (b[0] * 256 + b[1]) * 100 / 255, max: 100 },
+    '44': { nome: 'Lambda comandado', unid: 'λ', f: b => (b[0] * 256 + b[1]) * 2 / 65536, min: 0.7, max: 1.3 },
+    '45': { nome: 'Borboleta relativa', unid: '%', f: b => b[0] * 100 / 255, max: 100 },
+    '49': { nome: 'Pedal do acelerador', unid: '%', f: b => b[0] * 100 / 255, max: 100 },
+    '4C': { nome: 'Borboleta comandada', unid: '%', f: b => b[0] * 100 / 255, max: 100 },
+    '52': { nome: 'Etanol no tanque', unid: '%', f: b => b[0] * 100 / 255, max: 100 },
+    '59': { nome: 'Pressão da flauta (absoluta)', unid: 'bar', f: b => (b[0] * 256 + b[1]) * 10 / 100, max: 2000 },
+    '5E': { nome: 'Consumo instantâneo', unid: 'L/h', f: b => (b[0] * 256 + b[1]) / 20, max: 30 },
+    // Informações (aparecem na aba Veículo, não nos mostradores)
+    '21': { nome: 'Distância com a luz de injeção acesa', unid: 'km', f: WORD, info: true },
+    '30': { nome: 'Aquecimentos desde o apagamento', unid: '', f: b => b[0], info: true },
+    '31': { nome: 'Distância desde o apagamento dos códigos', unid: 'km', f: WORD, info: true },
+    '4D': { nome: 'Tempo com a luz de injeção acesa', unid: 'min', f: WORD, info: true },
+    '4E': { nome: 'Tempo desde o apagamento dos códigos', unid: 'min', f: WORD, info: true },
+    'A6': { nome: 'Hodômetro', unid: 'km', f: b => ((b[0] * 16777216) + (b[1] << 16) + (b[2] << 8) + b[3]) / 10, info: true },
   };
+  function WORD(b) { return b[0] * 256 + b[1]; }
+
+  const COMBUSTIVEL = { 1: 'Gasolina', 2: 'Metanol', 3: 'Etanol', 4: 'Diesel', 5: 'GLP', 6: 'GNV', 7: 'Propano', 8: 'Elétrico',
+    9: 'Bicombustível gasolina', 10: 'Bicombustível metanol', 11: 'Bicombustível etanol', 12: 'Bicombustível GLP', 13: 'Bicombustível GNV',
+    16: 'Bicombustível elétrico', 17: 'Híbrido gasolina', 18: 'Híbrido etanol', 19: 'Híbrido diesel', 20: 'Híbrido elétrico' };
+  function tipoCombustivel(raw) {
+    const b = bytesDoPID(raw, '51');
+    return b && b.length ? (COMBUSTIVEL[b[0]] || 'Código ' + b[0]) : null;
+  }
+
+  // ---- Freeze frame (modo 02): como estava o motor quando o erro foi gravado ----
+  function bytesFreeze(raw, pid) {
+    const alvo = '42' + pid.toUpperCase();
+    for (const r of respostasHex(raw)) {
+      if (r.startsWith(alvo) && r.length > alvo.length + 2) {
+        const d = r.slice(alvo.length + 2);   // pula o nº do quadro
+        const b = [];
+        for (let i = 0; i + 2 <= d.length; i += 2) b.push(parseInt(d.slice(i, i + 2), 16));
+        return b;
+      }
+    }
+    return null;
+  }
+  function lerFreeze(raw, pid) {
+    const def = PIDS[pid];
+    const b = bytesFreeze(raw, pid);
+    if (!def || !b || !b.length) return null;
+    const v = def.f(b);
+    return Number.isFinite(v) ? v : null;
+  }
+  function dtcDoFreeze(raw) {
+    const b = bytesFreeze(raw, '02');
+    if (!b || b.length < 2 || (b[0] === 0 && b[1] === 0)) return null;
+    return decodificarDTC(b.map(x => x.toString(16).toUpperCase().padStart(2, '0')).join('').slice(0, 4));
+  }
+  const PIDS_FREEZE = ['0C', '0D', '05', '04', '11', '0B', '10', '0F', '06', '07', '0E', '42'];
+
+  // ---- Prontidão (monitores usados na inspeção) – PID 01 ----
+  const MON_GASOLINA = ['Catalisador', 'Catalisador aquecido', 'Sistema de evaporação (canister)', 'Ar secundário',
+    'Gás do ar-condicionado', 'Sondas lambda', 'Aquecimento das sondas', 'EGR / comando variável'];
+  const MON_DIESEL = ['Catalisador NMHC', 'Redução de NOx', null, 'Pressão do turbo', null, 'Sensor de gás de escape',
+    'Filtro de partículas (DPF)', 'EGR / comando variável'];
+  function prontidao(raw) {
+    const b = bytesDoPID(raw, '01');
+    if (!b || b.length < 4) return null;
+    const [A, B, C, D] = b;
+    const diesel = !!(B & 0x08);
+    const lista = [];
+    const cont = ['Falha de ignição (misfire)', 'Sistema de combustível', 'Componentes'];
+    cont.forEach((nome, i) => { if (B & (1 << i)) lista.push({ nome, pronto: !(B & (1 << (i + 4))) }); });
+    (diesel ? MON_DIESEL : MON_GASOLINA).forEach((nome, i) => {
+      if (nome && (C & (1 << i))) lista.push({ nome, pronto: !(D & (1 << i)) });
+    });
+    return { luzAcesa: !!(A & 0x80), qtdCodigos: A & 0x7f, diesel, monitores: lista,
+      pendentes: lista.filter(m => !m.pronto).length };
+  }
 
   function bytesDoPID(raw, pid) {
     const alvo = '41' + pid.toUpperCase();
@@ -214,6 +298,79 @@ const OBD = (() => {
     U0100: 'Sem comunicação com a central do motor', U0101: 'Sem comunicação com a central do câmbio',
     U0121: 'Sem comunicação com o módulo do ABS', U0140: 'Sem comunicação com a central da carroceria (BCM)',
     U0155: 'Sem comunicação com o painel de instrumentos',
+    // ---- Mais códigos genéricos ----
+    P0012: 'Comando de válvulas (admissão) atrasado demais', P0013: 'Atuador do comando de válvulas (escape) – circuito',
+    P0014: 'Comando de válvulas (escape) adiantado demais', P0017: 'Correlação virabrequim x comando (sensor B)',
+    P0018: 'Correlação virabrequim x comando (banco 2, sensor A)', P0019: 'Correlação virabrequim x comando (banco 2, sensor B)',
+    P0020: 'Atuador do comando de admissão (banco 2) – circuito', P0021: 'Comando de admissão adiantado demais (banco 2)',
+    P0022: 'Comando de admissão atrasado demais (banco 2)', P0068: 'Correlação entre MAP/MAF e posição da borboleta',
+    P0087: 'Pressão de combustível baixa demais (linha/flauta)', P0088: 'Pressão de combustível alta demais (linha/flauta)',
+    P0089: 'Regulador de pressão de combustível – desempenho', P0093: 'Vazamento grande no sistema de combustível',
+    P0097: 'Sensor de temperatura do ar 2 – sinal baixo', P0098: 'Sensor de temperatura do ar 2 – sinal alto',
+    P0111: 'Sensor de temperatura do ar – faixa/desempenho', P0127: 'Temperatura do ar admitido alta demais',
+    P0129: 'Pressão atmosférica baixa demais', P0139: 'Sonda lambda 2 – resposta lenta', P0140: 'Sonda lambda 2 – sem atividade',
+    P0148: 'Erro na entrega de combustível', P0150: 'Sonda lambda banco 2 sensor 1 – circuito',
+    P0151: 'Sonda lambda banco 2 sensor 1 – tensão baixa', P0152: 'Sonda lambda banco 2 sensor 1 – tensão alta',
+    P0153: 'Sonda lambda banco 2 sensor 1 – resposta lenta', P0154: 'Sonda lambda banco 2 sensor 1 – sem atividade',
+    P0155: 'Aquecedor da sonda banco 2 sensor 1 – circuito', P0161: 'Aquecedor da sonda banco 2 sensor 2 – circuito',
+    P0182: 'Sensor de temperatura do combustível – sinal baixo', P0183: 'Sensor de temperatura do combustível – sinal alto',
+    P0191: 'Sensor de pressão da flauta – faixa/desempenho', P0192: 'Sensor de pressão da flauta – sinal baixo',
+    P0193: 'Sensor de pressão da flauta – sinal alto', P0217: 'Superaquecimento do motor',
+    P0219: 'Rotação do motor acima do limite', P0220: 'Sensor de posição da borboleta B – circuito',
+    P0222: 'Sensor de posição da borboleta B – sinal baixo', P0223: 'Sensor de posição da borboleta B – sinal alto',
+    P0236: 'Sensor de pressão do turbo – faixa/desempenho', P0237: 'Sensor de pressão do turbo – sinal baixo',
+    P0238: 'Sensor de pressão do turbo – sinal alto', P0243: 'Válvula wastegate do turbo – circuito',
+    P0261: 'Injetor do cilindro 1 – circuito baixo', P0262: 'Injetor do cilindro 1 – circuito alto',
+    P0264: 'Injetor do cilindro 2 – circuito baixo', P0265: 'Injetor do cilindro 2 – circuito alto',
+    P0267: 'Injetor do cilindro 3 – circuito baixo', P0268: 'Injetor do cilindro 3 – circuito alto',
+    P0270: 'Injetor do cilindro 4 – circuito baixo', P0271: 'Injetor do cilindro 4 – circuito alto',
+    P0307: 'Falha de ignição – cilindro 7', P0308: 'Falha de ignição – cilindro 8',
+    P0315: 'Variação do sensor de rotação não aprendida', P0322: 'Sinal de rotação para a ignição – sem sinal',
+    P0330: 'Sensor de detonação 2 – circuito', P0365: 'Sensor de fase B – circuito', P0366: 'Sensor de fase B – faixa/desempenho',
+    P0380: 'Vela aquecedora (diesel) – circuito', P0403: 'Válvula EGR – circuito de controle',
+    P0404: 'Válvula EGR – faixa/desempenho', P0405: 'Sensor da EGR – sinal baixo', P0406: 'Sensor da EGR – sinal alto',
+    P0410: 'Sistema de ar secundário – falha', P0421: 'Eficiência do catalisador de aquecimento abaixo do limite',
+    P0446: 'Válvula de respiro do canister – circuito', P0449: 'Válvula de respiro do canister – circuito elétrico',
+    P0451: 'Sensor de pressão do canister – faixa', P0452: 'Sensor de pressão do canister – sinal baixo',
+    P0453: 'Sensor de pressão do canister – sinal alto', P0457: 'Vazamento no canister (tampa do tanque solta ou aberta)',
+    P0461: 'Sensor de nível de combustível – faixa', P0462: 'Sensor de nível de combustível – sinal baixo',
+    P0463: 'Sensor de nível de combustível – sinal alto', P0471: 'Sensor de pressão do escapamento – faixa',
+    P0481: 'Ventoinha de arrefecimento 2 – circuito', P0501: 'Sensor de velocidade do veículo – faixa/desempenho',
+    P0502: 'Sensor de velocidade do veículo – sinal baixo', P0503: 'Sensor de velocidade do veículo – sinal irregular/alto',
+    P0504: 'Interruptor do pedal de freio – correlação A/B', P0508: 'Válvula de marcha lenta – sinal baixo',
+    P0509: 'Válvula de marcha lenta – sinal alto', P0511: 'Válvula de marcha lenta – circuito',
+    P0513: 'Chave do imobilizador inválida', P0532: 'Sensor de pressão do ar-condicionado – sinal baixo',
+    P0533: 'Sensor de pressão do ar-condicionado – sinal alto', P0551: 'Sensor de pressão da direção hidráulica – faixa',
+    P0571: 'Interruptor do pedal de freio A – circuito', P0602: 'Central do motor – erro de programação',
+    P0607: 'Central do motor – desempenho', P0615: 'Relé do motor de partida – circuito',
+    P0620: 'Alternador – circuito de controle', P0622: 'Alternador – circuito de campo (terminal F)',
+    P0638: 'Corpo de borboleta – faixa/desempenho do atuador', P0642: 'Tensão de referência dos sensores A – baixa',
+    P0643: 'Tensão de referência dos sensores A – alta', P0645: 'Relé da embreagem do ar-condicionado – circuito',
+    P0651: 'Tensão de referência dos sensores B – circuito aberto', P0685: 'Relé de alimentação da central – circuito aberto',
+    P0691: 'Ventoinha 1 – circuito baixo', P0692: 'Ventoinha 1 – circuito alto', P0703: 'Interruptor do pedal de freio B – circuito',
+    P0706: 'Sensor de posição da alavanca do câmbio – faixa/desempenho', P0710: 'Sensor de temperatura do óleo do câmbio – circuito',
+    P0711: 'Sensor de temperatura do óleo do câmbio – faixa', P0712: 'Sensor de temperatura do óleo do câmbio – sinal baixo',
+    P0713: 'Sensor de temperatura do óleo do câmbio – sinal alto', P0717: 'Sensor de rotação de entrada do câmbio – sem sinal',
+    P0722: 'Sensor de rotação de saída do câmbio – sem sinal', P0731: 'Relação da 1ª marcha incorreta',
+    P0732: 'Relação da 2ª marcha incorreta', P0733: 'Relação da 3ª marcha incorreta', P0734: 'Relação da 4ª marcha incorreta',
+    P0741: 'Embreagem do conversor de torque – desempenho ou travada desligada', P0750: 'Solenoide de troca de marcha A – circuito',
+    P0755: 'Solenoide de troca de marcha B – circuito', P0760: 'Solenoide de troca de marcha C – circuito',
+    P0765: 'Solenoide de troca de marcha D – circuito', P0841: 'Sensor de pressão do óleo do câmbio – faixa/desempenho',
+    P0868: 'Pressão do óleo do câmbio baixa', P0A80: 'Substituir a bateria do sistema híbrido',
+    P2002: 'Eficiência do filtro de partículas (DPF) abaixo do limite', P2004: 'Coletor de admissão variável travado aberto',
+    P2100: 'Motor da borboleta – circuito aberto', P2102: 'Motor da borboleta – circuito baixo', P2103: 'Motor da borboleta – circuito alto',
+    P2111: 'Borboleta travada aberta', P2112: 'Borboleta travada fechada', P2119: 'Corpo de borboleta – faixa/desempenho',
+    P2122: 'Sensor do pedal do acelerador D – sinal baixo', P2123: 'Sensor do pedal do acelerador D – sinal alto',
+    P2127: 'Sensor do pedal do acelerador E – sinal baixo', P2128: 'Sensor do pedal do acelerador E – sinal alto',
+    P2177: 'Mistura pobre fora da marcha lenta (banco 1)', P2178: 'Mistura rica fora da marcha lenta (banco 1)',
+    P2195: 'Sonda lambda 1 travada em pobre', P2196: 'Sonda lambda 1 travada em rico',
+    P2228: 'Sensor de pressão atmosférica – sinal baixo', P2229: 'Sensor de pressão atmosférica – sinal alto',
+    P2263: 'Turbo – desempenho do sistema de pressão', P2270: 'Sonda lambda 2 travada em pobre', P2271: 'Sonda lambda 2 travada em rico',
+    P2279: 'Entrada falsa de ar na admissão', P242F: 'Filtro de partículas (DPF) obstruído por cinzas',
+    P2453: 'Sensor de pressão diferencial do DPF – faixa/desempenho', P2463: 'Filtro de partículas (DPF) obstruído por fuligem',
+    U0102: 'Sem comunicação com o módulo da tração 4x4', U0122: 'Sem comunicação com o controle de estabilidade',
+    U0151: 'Sem comunicação com o módulo do airbag', U0164: 'Sem comunicação com o ar-condicionado',
+    U0401: 'Dados inválidos recebidos da central do motor', U0415: 'Dados inválidos recebidos do módulo do ABS',
   };
 
   const FAMILIAS = {
@@ -356,6 +513,9 @@ const OBD = (() => {
     generico: { nome: 'Genérico (qualquer marca)', modulos: [
       M('Motor', '7E0', '7E8'), M('Câmbio', '7E1', '7E9'), M('Módulo 7E2', '7E2', '7EA'), M('Módulo 7E3', '7E3', '7EB'),
       M('Módulo 7E4', '7E4', '7EC'), M('Módulo 7E5', '7E5', '7ED'), M('Módulo 7E6', '7E6', '7EE'), M('Módulo 7E7', '7E7', '7EF')] },
+    generico29: { nome: 'Genérico 29 bits (Fiat, Jeep e outros)', so29: true, modulos: [
+      M('Motor', '18DA10F1', '18DAF110'), M('Câmbio', '18DA18F1', '18DAF118'), M('Módulo 11', '18DA11F1', '18DAF111'),
+      M('Módulo 19', '18DA19F1', '18DAF119')] },
     vw: { nome: 'Volkswagen / Audi / Seat / Skoda', modulos: [
       M('Motor', '7E0', '7E8'), M('Câmbio', '7E1', '7E9'), M('ABS / ESP', '713', '77D'), M('Airbag', '715', '77F'),
       M('Direção elétrica', '712', '77C'), M('Painel', '714', '77E'), M('Carroceria (BCM)', '70E', '778'), M('Gateway', '710', '77A')] },
@@ -393,7 +553,7 @@ const OBD = (() => {
   }
 
   return { SPP_UUID, linhas, erroNaResposta, respostasHex, decodificarDTC, lerDTCs, PIDS, lerPID,
-    pidsSuportados, statusMIL, lerVIN, descricao, tipoFalha, respostaNegativa, lerDTCsUDS, lerDTCsKWP,
+    pidsSuportados, statusMIL, lerVIN, descricao, tipoCombustivel, lerFreeze, dtcDoFreeze, PIDS_FREEZE, prontidao, tipoFalha, respostaNegativa, lerDTCsUDS, lerDTCsKWP,
     MARCAS, marcaPorVIN };
 })();
 
@@ -447,6 +607,7 @@ class ELM327 {
     const dpn = OBD.linhas(await this.comando('ATDPN')).join('');
     const num = parseInt(dpn.replace(/^A/i, '').slice(-1), 16);
     this.ehCAN = num >= 6 && num <= 9;
+    this.eh29 = num === 7 || num === 9;
     const protocolo = OBD.linhas(await this.comando('ATDP')).join(' ').replace(/^AUTO,\s*/i, '');
     return { versao, protocolo, ehCAN: this.ehCAN, suportados0100: r };
   }
@@ -463,7 +624,8 @@ class ELM327 {
 
   async mirar(mod) {
     if (this.alvo === mod.tx) return;
-    for (const c of ['ATH0', 'ATCAF1', 'ATSH' + mod.tx, 'ATCRA' + mod.rx, 'ATFCSH' + mod.tx, 'ATFCSD300000', 'ATFCSM1', 'ATSTFF']) {
+    const cab = mod.tx.length === 8 ? ['ATCP' + mod.tx.slice(0, 2), 'ATSH' + mod.tx.slice(2)] : ['ATSH' + mod.tx];
+    for (const c of ['ATH0', 'ATCAF1', ...cab, 'ATCRA' + mod.rx, 'ATFCSH' + mod.tx, 'ATFCSD300000', 'ATFCSM1', 'ATSTFF']) {
       await this.ajustar(c);
     }
     this.alvo = mod.tx;
@@ -472,7 +634,8 @@ class ELM327 {
   // Volta ao modo OBD2 normal (motor, pelo endereço geral 7DF)
   async voltarOBD() {
     if (!this.alvo) return;
-    for (const c of ['ATCRA', 'ATFCSM0', 'ATSH7DF', 'ATST32']) await this.comando(c).catch(() => {});
+    const cab = this.eh29 ? ['ATCP18', 'ATSHDB33F1'] : ['ATSH7DF'];
+    for (const c of ['ATCRA', 'ATFCSM0', ...cab, 'ATST32']) await this.comando(c).catch(() => {});
     this.alvo = null;
   }
 
@@ -540,8 +703,8 @@ class ELMSimulado {
   }
   // Monta a máscara de PIDs suportados a partir da lista que o simulador sabe responder
   mascara(base) {
-    const sup = ['01', '04', '05', '06', '07', '0B', '0C', '0D', '0E', '0F', '10', '11', '1F', '20',
-      '2F', '33', '40', '42', '46'].map(p => parseInt(p, 16));
+    const sup = ['01', '02', '04', '05', '06', '07', '0B', '0C', '0D', '0E', '0F', '10', '11', '14', '15', '1F', '20',
+      '21', '2F', '30', '31', '33', '40', '42', '44', '46', '49', '4E', '51', '52', '60', '80', 'A0', 'A6'].map(p => parseInt(p, 16));
     let bits = 0;
     for (let i = 1; i <= 32; i++) if (sup.includes(base + i)) bits |= (1 << (32 - i));
     return (bits >>> 0).toString(16).toUpperCase().padStart(8, '0');
@@ -559,7 +722,15 @@ class ELMSimulado {
     if (c.startsWith('ATSH')) { this.tx = c.slice(4); return 'OK'; }
     if (!c.startsWith('AT') && this.tx !== '7DF') return this.responderModulo(c);
     if (c.startsWith('AT')) return 'OK';
-    if (c === '0100' || c === '0120' || c === '0140') return '41' + c.slice(2) + this.mascara(parseInt(c.slice(2), 16));
+    if (['0100', '0120', '0140', '0160', '0180', '01A0'].includes(c)) return '41' + c.slice(2) + this.mascara(parseInt(c.slice(2), 16));
+    // Freeze frame: foto do motor quando o P0301 foi gravado
+    if (c.startsWith('02') && c.length === 6) {
+      if (!this.codigos.length) return 'NO DATA';
+      const fz = { '02': '0301', '0C': this.hx(2350 * 4, 2), '0D': this.hx(48), '05': this.hx(88 + 40), '04': this.hx(62 * 2.55),
+        '11': this.hx(22 * 2.55), '0B': this.hx(64), '0F': this.hx(31 + 40), '06': this.hx(128 + 9), '07': this.hx(128 + 5),
+        '42': this.hx(13900, 2) }[c.slice(2, 4)];
+      return fz ? '42' + c.slice(2, 4) + '00' + fz : 'NO DATA';
+    }
     if (c === '0101') return '4101' + this.hx((this.codigos.length ? 0x80 : 0) | this.codigos.length) + '076504';
     if (c === '03') return '43' + this.hx(this.codigos.length) + this.codigos.join('');
     if (c === '07') return '47' + this.hx(this.pendentes.length) + this.pendentes.join('');
@@ -573,6 +744,10 @@ class ELMSimulado {
       '0E': this.hx((12 + Math.random() * 4 + 64) * 2), '0F': this.hx(32 + 40), '10': this.hx(250 + rpm / 2, 2),
       '11': this.hx(15 + rpm / 40), '1F': this.hx(t, 2), '2F': this.hx(0.62 * 255), '33': this.hx(93),
       '42': this.hx(14100 + Math.random() * 150, 2), '46': this.hx(27 + 40),
+      '14': this.hx((0.1 + 0.8 * (Math.sin(t * 3) + 1) / 2) * 200) + '80', '15': this.hx(0.68 * 200) + 'FF',
+      '44': this.hx(32768 * (1 + (Math.random() - 0.5) * 0.04), 2), '49': this.hx(8 + rpm / 60),
+      '52': this.hx(27 * 2.55), '51': this.hx(11), '21': this.hx(this.codigos.length ? 132 : 0, 2), '30': this.hx(14),
+      '31': this.hx(1840, 2), '4E': this.hx(5320, 2), 'A6': this.hx(873452, 4),
     }[pid];
     if (c.startsWith('01') && v) return '41' + pid + v;
     return 'NO DATA';
