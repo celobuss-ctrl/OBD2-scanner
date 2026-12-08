@@ -72,6 +72,21 @@
   .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
     animation: g .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
   @keyframes g { to { transform: rotate(360deg); } }
+  select { width: 100%; padding: 12px; border-radius: 12px; background: var(--card2); color: var(--txt); border: 1px solid var(--line); font: inherit; margin-top: 6px; }
+  .mod { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+  .mod .cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .mod .cab b { font-size: 15px; }
+  .mod .st { font-size: 12px; padding: 3px 10px; border-radius: 99px; background: var(--card2); color: var(--sub); white-space: nowrap; }
+  .mod .st.ok { background: rgba(46,204,113,.15); color: var(--ok); }
+  .mod .st.falha { background: rgba(255,93,93,.15); color: var(--bad); }
+  .mod .st.aviso { background: rgba(245,165,36,.15); color: var(--warn); }
+  .mod .dtc .falhatipo { color: var(--sub); font-size: 13px; }
+  .mod .dtc .cod { white-space: nowrap; min-width: 92px; font-size: 15px; }
+  .tag.ativo { background: rgba(255,93,93,.15); color: var(--bad); }
+  .tag.memorizado, .tag.histórico { background: rgba(154,163,178,.15); color: var(--sub); }
+  .mod .btn { padding: 10px; margin-top: 8px; font-size: 14px; }
+  .progresso { height: 4px; background: var(--card2); border-radius: 4px; margin-top: 10px; overflow: hidden; display: none; }
+  .progresso i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .2s; }
 </style>
 </head>
 <body>
@@ -83,6 +98,7 @@
   <nav>
     <button data-aba="conectar" class="ativo">Conectar</button>
     <button data-aba="erros">Erros</button>
+    <button data-aba="modulos">Módulos</button>
     <button data-aba="aovivo">Ao vivo</button>
     <button data-aba="veiculo">Veículo</button>
     <button data-aba="log">Log</button>
@@ -109,7 +125,7 @@
     <div class="card">
       <h2>Funciona em quais carros?</h2>
       <p>Em qualquer marca que siga o padrão OBD2. No Brasil, isso vale para os carros fabricados a partir de 2010 (OBD-BR2), e para muitos modelos anteriores também.</p>
-      <p>O app lê a central do <b>motor</b>. Módulos como ABS, airbag e câmbio usam protocolos de cada fabricante e precisam de ferramentas específicas (como o Diagbox, para Peugeot e Citroën).</p>
+      <p>A aba <b>Erros</b> lê a central do motor em qualquer carro OBD2. A aba <b>Módulos</b> lê também ABS, airbag, câmbio, direção, painel e carroceria, em carros com rede CAN (em geral, de 2012 para cá). Para os módulos, use um adaptador de boa qualidade (vLinker, OBDLink): muitos ELM327 baratos não conseguem.</p>
     </div>
   </section>
 
@@ -127,6 +143,21 @@
       <div id="listaDTC"><div class="vazio">Nenhuma leitura feita ainda.</div></div>
     </div>
     <button id="btnApagar" class="btn perigo" disabled>Apagar códigos de erro</button>
+  </section>
+
+  <!-- MÓDULOS -->
+  <section id="aba-modulos">
+    <div class="card">
+      <h2>Ler todos os módulos</h2>
+      <p>Mostra os erros de cada central do carro, por exemplo qual sensor de roda do ABS está falhando.</p>
+      <label style="font-size:14px;color:var(--sub)">Marca do carro
+        <select id="selMarca"></select>
+      </label>
+      <p id="marcaNota" style="font-size:13px"></p>
+      <button id="btnVarrer" class="btn" disabled>Escanear módulos</button>
+      <div id="progresso" class="progresso"><i></i></div>
+    </div>
+    <div id="listaMod"><div class="vazio">Conecte-se e toque em "Escanear módulos".</div></div>
   </section>
 
   <!-- AO VIVO -->
@@ -163,6 +194,18 @@
     <pre id="log"></pre>
   </section>
 </main>
+
+<div id="modalMod" class="modal">
+  <div class="caixa">
+    <h3 id="modalModTitulo">Apagar os erros?</h3>
+    <ul>
+      <li>Se o defeito continuar, o erro volta (e a luz do painel acende de novo).</li>
+      <li>Faça isso com a <b>ignição ligada e o motor desligado</b>.</li>
+      <li>Anote os códigos antes, caso precise deles depois.</li>
+    </ul>
+    <div class="linha2"><button id="btnModCancelar" class="btn sec">Cancelar</button><button id="btnModConfirmar" class="btn perigo">Apagar</button></div>
+  </div>
+</div>
 
 <div id="modal" class="modal">
   <div class="caixa">
@@ -207,7 +250,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => irPara(b.
 function estado(texto, classe = '') { const e = $('estado'); e.textContent = texto; e.className = 'pill ' + classe; }
 
 function habilitar(on) {
-  ['btnLer', 'btnApagar', 'btnAoVivo', 'btnInfo'].forEach(id => $(id).disabled = !on);
+  ['btnLer', 'btnApagar', 'btnAoVivo', 'btnInfo', 'btnVarrer'].forEach(id => $(id).disabled = !on);
   $('btnConectar').style.display = on ? 'none' : '';
   $('btnDemo').style.display = on ? 'none' : '';
   $('btnDesconectar').style.display = on ? '' : 'none';
@@ -237,9 +280,9 @@ async function conectarCom(t, ehDemo) {
     habilitar(true);
     aviso(demo ? 'Modo demonstração ativo. Os dados são simulados.' : 'Conectado ao carro!', 'ok');
     montarGrade();
-    lerCodigos();
-    atualizarInfo();
     irPara('erros');
+    await lerCodigos();
+    await atualizarInfo();
   } catch (e) {
     registrar('ERRO: ' + e.message);
     aviso('Não foi possível conectar: ' + e.message, 'erro');
@@ -395,10 +438,129 @@ async function atualizarInfo() {
     $('iBat').textContent = bat || '—';
     const vin = OBD.lerVIN(await elm.comando('0902', 6000).catch(() => ''));
     $('iVin').textContent = vin || 'não informado';
+    if (vin && !marcaEscolhida) {
+      const m = OBD.marcaPorVIN(vin);
+      if (m) { $('selMarca').value = m; notaMarca(vin); }
+      else notaMarca(vin);
+    }
   } catch (e) { registrar('Info: ' + e.message); }
   finally { pronto(btn); }
 }
 $('btnInfo').onclick = atualizarInfo;
+
+// ---- Módulos ----
+let marcaEscolhida = false, varrendo = false, resultados = [];
+const MARCAS_29BITS = ['9BD', '988', 'ZFA', '1C4', '3C4', '1C6', '93W', '98M'];
+$('selMarca').innerHTML = Object.entries(OBD.MARCAS).map(([k, m]) => `<option value="${k}">${m.nome}</option>`).join('');
+$('selMarca').onchange = () => { marcaEscolhida = true; notaMarca(); };
+
+function notaMarca(vin) {
+  const m = OBD.MARCAS[$('selMarca').value];
+  let t = m.confirmar ? '⚠️ Endereços desta marca ainda em teste: se algum módulo não responder, pode ser que o endereço seja outro no seu modelo.' : '';
+  if (vin && MARCAS_29BITS.includes(vin.slice(0, 3).toUpperCase()))
+    t = '⚠️ Fiat e Jeep usam um tipo de endereço (29 bits) que o app ainda não suporta. Por enquanto, só a central do motor funciona nesses carros.';
+  $('marcaNota').textContent = t;
+}
+notaMarca();
+
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+
+function desenharModulos() {
+  const visiveis = resultados.filter(r => r.res);
+  if (!visiveis.length) { $('listaMod').innerHTML = '<div class="vazio">Nenhum módulo lido ainda.</div>'; return; }
+  $('listaMod').innerHTML = resultados.map((r, i) => {
+    if (!r.res) return `<div class="mod"><div class="cab"><b>${esc(r.mod.nome)}</b><span class="st"><span class="spin"></span>lendo</span></div></div>`;
+    const { responde, codigos, erro } = r.res;
+    let st, cls;
+    if (!responde) { st = 'não respondeu'; cls = ''; }
+    else if (erro && !codigos.length) { st = 'recusou: ' + erro; cls = 'aviso'; }
+    else if (!codigos.length) { st = '✓ sem erros'; cls = 'ok'; }
+    else { st = codigos.length + (codigos.length > 1 ? ' erros' : ' erro'); cls = 'falha'; }
+    const lista = codigos.map(d => {
+      const tf = d.ftb && d.ftb !== '00' ? OBD.tipoFalha(d.ftb) : null;
+      const cod = d.ftb && d.ftb !== '00' ? d.codigo + '-' + d.ftb : d.codigo;
+      return `<div class="dtc"><div class="cod">${cod}</div><div><div>${esc(OBD.descricao(d.codigo))}</div>
+        ${tf ? `<div class="falhatipo">Falha: ${esc(tf)}</div>` : ''}<span class="tag ${d.situacao}">${d.situacao}</span></div></div>`;
+    }).join('');
+    const apagar = codigos.length ? `<button class="btn perigo" data-apagar="${i}">Apagar erros deste módulo</button>` : '';
+    return `<div class="mod"><div class="cab"><b>${esc(r.mod.nome)}</b><span class="st ${cls}">${esc(st)}</span></div>${lista}${apagar}</div>`;
+  }).join('');
+  document.querySelectorAll('[data-apagar]').forEach(b => b.onclick = () => pedirApagar(+b.dataset.apagar));
+}
+
+async function pararAoVivo() {
+  if (!aoVivo) return;
+  aoVivo = false;
+  $('btnAoVivo').textContent = 'Iniciar leitura';
+  $('btnAoVivo').classList.remove('sec');
+  await new Promise(r => setTimeout(r, 300));
+}
+
+function travarOutros(on) {
+  ['btnLer', 'btnApagar', 'btnAoVivo', 'btnInfo', 'btnVarrer', 'btnDesconectar'].forEach(id => $(id).disabled = on);
+}
+
+$('btnVarrer').onclick = async () => {
+  if (!ehCAN) {
+    aviso('Este carro não usa rede CAN (é mais antigo ou de outro padrão). A leitura de módulos ainda não funciona nele.', 'erro');
+    return;
+  }
+  await pararAoVivo();
+  varrendo = true;
+  const btn = $('btnVarrer');
+  travarOutros(true);
+  carregando(btn, 'Escaneando…');
+  const mods = OBD.MARCAS[$('selMarca').value].modulos;
+  resultados = mods.map(mod => ({ mod, res: null }));
+  const barra = $('progresso'); barra.style.display = 'block';
+  desenharModulos();
+  try {
+    for (let i = 0; i < mods.length && elm; i++) {
+      barra.firstElementChild.style.width = (i / mods.length * 100) + '%';
+      try { resultados[i].res = await elm.lerModulo(mods[i]); }
+      catch (e) {
+        if (e.adaptador) { aviso(e.message, 'erro'); resultados = resultados.filter(r => r.res); break; }
+        resultados[i].res = { responde: false, codigos: [] };
+        registrar('Módulo ' + mods[i].nome + ': ' + e.message);
+      }
+      desenharModulos();
+    }
+    const comErro = resultados.filter(r => r.res && r.res.codigos.length).length;
+    const resp = resultados.filter(r => r.res && r.res.responde).length;
+    if (resultados.length) aviso(`${resp} módulo(s) responderam. ${comErro ? comErro + ' com erros.' : 'Nenhum com erros.'}`, comErro ? 'info' : 'ok');
+  } finally {
+    await elm?.voltarOBD();
+    barra.style.display = 'none';
+    varrendo = false;
+    travarOutros(false);
+    if (!elm) habilitar(false);
+    pronto(btn);
+    desenharModulos();
+  }
+};
+
+let apagarIdx = null;
+function pedirApagar(i) {
+  apagarIdx = i;
+  $('modalModTitulo').textContent = 'Apagar os erros do módulo ' + resultados[i].mod.nome + '?';
+  $('modalMod').classList.add('mostrar');
+}
+$('btnModCancelar').onclick = () => $('modalMod').classList.remove('mostrar');
+$('btnModConfirmar').onclick = async () => {
+  $('modalMod').classList.remove('mostrar');
+  const r = resultados[apagarIdx];
+  if (!r || !elm) return;
+  await pararAoVivo();
+  travarOutros(true);
+  try {
+    const ok = await elm.apagarModulo(r.mod, r.res.protocolo);
+    r.res = await elm.lerModulo(r.mod);
+    if (!ok) aviso('O módulo ' + r.mod.nome + ' não confirmou o apagamento. Confira se o motor está desligado e a ignição ligada.', 'erro');
+    else if (r.res.codigos.length) aviso('Erros apagados, mas alguns voltaram na hora: o defeito ainda está presente.', 'info');
+    else aviso('Erros do módulo ' + r.mod.nome + ' apagados.', 'ok');
+  } catch (e) { aviso('Erro ao apagar: ' + e.message, 'erro'); }
+  finally { await elm?.voltarOBD(); travarOutros(false); desenharModulos(); }
+};
 
 // ---- Log ----
 $('btnLimparLog').onclick = () => $('log').textContent = '';

@@ -7,6 +7,7 @@ Funciona com carros de qualquer marca que sigam o padrão OBD2 (no Brasil, carro
 - Lê códigos de erro (armazenados, pendentes e permanentes), com descrição em português
 - Apaga os códigos de erro (pede confirmação antes)
 - Mostra dados em tempo real: rotação, velocidade, temperatura, bateria, borboleta e outros
+- **Lê os módulos do carro** (ABS, airbag, câmbio, direção, painel, carroceria): mostra qual sensor está falhando e o tipo de falha (ex.: C0031-13 = sensor da roda dianteira esquerda, circuito aberto) e apaga os erros de cada módulo
 - Mostra informações do veículo: chassi (VIN), protocolo e tensão da bateria
 - Modo demonstração, para testar sem carro
 
@@ -22,3 +23,11 @@ Para instalar: abra o endereço do app no Chrome, toque em ⋮ e depois em **Adi
 - `src/obd-core.js` – comunicação com o ELM327 e decodificação OBD2
 - `src/ui.html` – interface
 - `src/test.js` – testes (`node src/test.js`)
+- `src/build.js` – gera o `index.html` (`node src/build.js`)
+
+## Leitura de módulos
+- Funciona em carros com rede CAN (em geral, de 2012 para cá), com os protocolos UDS e KWP2000.
+- Perfis por marca: Volkswagen, Chevrolet, Ford, Hyundai/Kia, Toyota, Renault, Peugeot/Citroën e genérico. O app sugere a marca pelo chassi.
+- Os endereços da Volkswagen são os mais documentados; os das outras marcas ainda precisam ser confirmados em carro real.
+- Fiat e Jeep (endereços de 29 bits) ainda não são suportados.
+- Precisa de um adaptador de boa qualidade (vLinker, OBDLink). Muitos ELM327 clones não aceitam os comandos necessários.
