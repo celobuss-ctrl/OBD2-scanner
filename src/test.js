@@ -54,7 +54,7 @@ assert.deepStrictEqual(OBD.lerDTCsKWP('58025035E0C12100\r>').map(d => d.codigo +
 assert.strictEqual(OBD.marcaPorVIN('9BWZZZ55Z1M012345'), 'vw');
 assert.strictEqual(OBD.marcaPorVIN('9362ABCD'), 'psa');
 assert.strictEqual(OBD.marcaPorVIN('XXX'), null);
-for (const [k, m] of Object.entries(OBD.MARCAS)) for (const mod of m.modulos) assert.ok(/^[0-9A-F]{3}$/.test(mod.tx) && /^[0-9A-F]{3}$/.test(mod.rx), k);
+for (const [k, m] of Object.entries(OBD.MARCAS)) for (const mod of m.modulos) assert.ok(/^([0-9A-F]{3}|[0-9A-F]{8})$/.test(mod.tx) && mod.tx.length === mod.rx.length, k);
 
 // Full flow against the simulator
 (async () => {
@@ -91,3 +91,20 @@ for (const [k, m] of Object.entries(OBD.MARCAS)) for (const mod of m.modulos) as
   assert.ok(rpm2 > 500, 'OBD volta a funcionar depois da varredura');
   console.log('TODOS OS TESTES PASSARAM');
 })().catch(e => { console.error(e); process.exit(1); });
+
+// Novas leituras: prontidão, freeze frame, sensores extras
+{
+  const pr = OBD.prontidao('41 01 83 07 65 04\r>');
+  assert.strictEqual(pr.diesel, false);
+  const nomes = pr.monitores.map(m => m.nome + (m.pronto ? '' : '*'));
+  assert.deepStrictEqual(nomes, ['Falha de ignição (misfire)', 'Sistema de combustível', 'Componentes', 'Catalisador',
+    'Sistema de evaporação (canister)*', 'Sondas lambda', 'Aquecimento das sondas']);
+  assert.strictEqual(pr.pendentes, 1);
+  assert.strictEqual(OBD.prontidao('41 01 00 0F 00 00\r>').diesel, true);
+  assert.strictEqual(OBD.lerFreeze('42 0C 00 24 B8\r>', '0C'), 2350);
+  assert.strictEqual(OBD.dtcDoFreeze('42 02 00 03 01\r>'), 'P0301');
+  assert.strictEqual(OBD.dtcDoFreeze('42 02 00 00 00\r>'), null);
+  assert.strictEqual(OBD.lerPID('41 A6 00 0D 53 EC\r>', 'A6'), 87345.2);
+  assert.strictEqual(OBD.lerPID('41 52 45\r>', '52'), 0x45 * 100 / 255);
+  assert.strictEqual(OBD.tipoCombustivel('41 51 0B\r>'), 'Bicombustível etanol');
+}

@@ -86,6 +86,32 @@
   .tag.memorizado, .tag.histórico { background: rgba(154,163,178,.15); color: var(--sub); }
   .mod .btn { padding: 10px; margin-top: 8px; font-size: 14px; }
   .progresso { height: 4px; background: var(--card2); border-radius: 4px; margin-top: 10px; overflow: hidden; display: none; }
+  .grafico { display: none; } .grafico.mostrar { display: block; }
+  .grafico canvas { width: 100%; height: 180px; display: block; margin-top: 8px; }
+  .gauge { cursor: pointer; } .gauge.sel { border-color: var(--acc); }
+  .rec { color: var(--bad); font-weight: 700; }
+  .mon { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .mon:first-child { border-top: 0; } .mon span:last-child { white-space: nowrap; } .mon .ok { color: var(--ok); } .mon .nao { color: var(--warn); }
+  .passo { border-top: 1px solid var(--line); padding: 12px 0 4px; } .passo:first-of-type { border-top: 0; }
+  .passo b { display: block; font-size: 15px; } .passo .res { font: 700 20px ui-monospace, Menlo, Consolas, monospace; margin-top: 6px; }
+  .passo .res small { font: 500 13px system-ui, sans-serif; margin-left: 8px; }
+  .verde { color: var(--ok); } .amarelo { color: var(--warn); } .vermelho { color: var(--bad); }
+  input[type=text] { width: 100%; padding: 12px; border-radius: 12px; background: var(--card2); color: var(--txt); border: 1px solid var(--line); font: inherit; margin-top: 6px; }
+  #rel { background: #fff; color: #111; border-radius: 14px; padding: 18px; font-size: 14px; display: none; }
+  #rel.mostrar { display: block; }
+  #rel h2 { margin: 0 0 4px; font-size: 18px; } #rel h3 { margin: 16px 0 6px; font-size: 15px; border-bottom: 2px solid #111; padding-bottom: 3px; }
+  #rel table { width: 100%; border-collapse: collapse; } #rel td { padding: 5px 4px; border-bottom: 1px solid #ddd; vertical-align: top; }
+  #rel td:first-child { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; white-space: nowrap; width: 1%; }
+  #rel .sub { color: #555; font-size: 12px; }
+  #rel table.kv td:first-child { font-family: inherit; font-weight: 600; white-space: normal; width: 45%; }
+  .hist { display: flex; justify-content: space-between; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .hist:first-child { border-top: 0; } .hist small { color: var(--sub); display: block; }
+  @media print {
+    body { background: #fff; }
+    body * { visibility: hidden; }
+    #rel, #rel * { visibility: visible; }
+    #rel { position: absolute; left: 0; top: 0; width: 100%; border-radius: 0; padding: 0; }
+  }
   .progresso i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .2s; }
 </style>
 </head>
@@ -100,7 +126,9 @@
     <button data-aba="erros">Erros</button>
     <button data-aba="modulos">Módulos</button>
     <button data-aba="aovivo">Ao vivo</button>
+    <button data-aba="testes">Testes</button>
     <button data-aba="veiculo">Veículo</button>
+    <button data-aba="relatorio">Relatório</button>
     <button data-aba="log">Log</button>
   </nav>
 </header>
@@ -142,6 +170,11 @@
       <h2>Códigos encontrados</h2>
       <div id="listaDTC"><div class="vazio">Nenhuma leitura feita ainda.</div></div>
     </div>
+    <div id="cardFreeze" class="card" style="display:none">
+      <h2>Como estava o motor quando o erro aconteceu</h2>
+      <p id="freezeDtc"></p>
+      <dl id="freezeLista"></dl>
+    </div>
     <button id="btnApagar" class="btn perigo" disabled>Apagar códigos de erro</button>
   </section>
 
@@ -164,9 +197,38 @@
   <section id="aba-aovivo">
     <div class="linha2" style="margin-bottom:14px">
       <button id="btnAoVivo" class="btn" disabled style="margin-top:0">Iniciar leitura</button>
+      <button id="btnGravar" class="btn sec" disabled style="margin-top:0">Gravar</button>
     </div>
+    <div id="cardGrafico" class="card grafico">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 id="grafTitulo" style="margin:0">Gráfico</h2>
+        <button id="btnFecharGraf" class="pill" style="border:0;cursor:pointer">fechar ✕</button></div>
+      <canvas id="canvasGraf"></canvas>
+      <p id="grafInfo" style="font-size:13px"></p>
+    </div>
+    <p id="gravInfo" style="font-size:13px;color:var(--sub);margin:0 4px 10px;display:none"></p>
     <div id="grade" class="grade"></div>
     <p id="aoVivoInfo" class="vazio">Conecte-se para ver os dados do motor em tempo real.</p>
+    <p style="color:var(--sub);font-size:13px;text-align:center">Toque num mostrador para ver o gráfico. "Gravar" salva os valores num arquivo de planilha (CSV).</p>
+  </section>
+
+  <!-- TESTES -->
+  <section id="aba-testes">
+    <div class="card">
+      <h2>Prontidão para inspeção</h2>
+      <p>Mostra se os autotestes da central (monitores) já terminaram. Depois de apagar códigos ou desligar a bateria, eles levam alguns dias de uso para ficar prontos, e o carro pode ser reprovado na inspeção.</p>
+      <div id="listaMon"></div>
+      <button id="btnProntidao" class="btn sec" disabled>Verificar prontidão</button>
+    </div>
+    <div class="card">
+      <h2>Teste de bateria e alternador</h2>
+      <p>Siga os 3 passos na ordem. A medição é feita pelo adaptador, então pode dar uns 0,1–0,2 V a menos que o multímetro direto na bateria.</p>
+      <div class="passo"><b>1. Bateria em repouso</b><p>Motor desligado, ignição ligada, faróis e som desligados.</p>
+        <div id="resRepouso" class="res"></div><button id="btnRepouso" class="btn sec" disabled>Medir</button></div>
+      <div class="passo"><b>2. Na partida</b><p>Toque em "Começar" e dê a partida em até 8 segundos.</p>
+        <div id="resPartida" class="res"></div><button id="btnPartida" class="btn sec" disabled>Começar</button></div>
+      <div class="passo"><b>3. Carga do alternador</b><p>Motor ligado em marcha lenta, com faróis e ar-condicionado ligados.</p>
+        <div id="resCarga" class="res"></div><button id="btnCarga" class="btn sec" disabled>Medir</button></div>
+    </div>
   </section>
 
   <!-- VEÍCULO -->
@@ -178,10 +240,29 @@
         <div><dt>Tensão da bateria</dt><dd id="iBat">—</dd></div>
         <div><dt>Adaptador</dt><dd id="iElm">—</dd></div>
         <div><dt>Sensores disponíveis</dt><dd id="iPids">—</dd></div>
+        <div id="iCombLinha" style="display:none"><dt>Combustível</dt><dd id="iComb">—</dd></div>
+      </dl>
+      <dl id="infoExtra">
       </dl>
       <button id="btnInfo" class="btn sec" disabled>Atualizar</button>
     </div>
     <p style="color:var(--sub);font-size:13px;padding:0 4px">Alguns carros não informam o chassi pela porta OBD2. Nesse caso, ele aparece como "não informado".</p>
+  </section>
+
+  <!-- RELATÓRIO -->
+  <section id="aba-relatorio">
+    <div class="card">
+      <h2>Relatório de diagnóstico</h2>
+      <p>Junta tudo o que foi lido (erros do motor e dos módulos, condições do erro, prontidão, bateria e dados do carro) num relatório para salvar em PDF, imprimir ou mandar ao cliente. Ele também fica guardado no histórico abaixo.</p>
+      <label style="font-size:14px;color:var(--sub)">Placa / cliente (opcional)<input type="text" id="relCliente" placeholder="Ex.: ABC1D23 – João"></label>
+      <button id="btnRelatorio" class="btn">Gerar relatório</button>
+      <div class="linha2" id="relAcoes" style="display:none"><button id="btnPdf" class="btn sec">Salvar PDF / imprimir</button><button id="btnCompartilhar" class="btn sec">Compartilhar</button></div>
+    </div>
+    <div id="rel"></div>
+    <div class="card" style="margin-top:14px">
+      <h2>Histórico</h2>
+      <div id="listaHist"><div class="vazio">Nenhum relatório salvo ainda.</div></div>
+    </div>
   </section>
 
   <!-- LOG -->
@@ -225,6 +306,9 @@
 // ===== Interface =====
 const $ = id => document.getElementById(id);
 let elm = null, transporte = null, ehCAN = true, suportados = [], aoVivo = false, demo = false;
+const BOTOES = ['btnLer', 'btnApagar', 'btnAoVivo', 'btnGravar', 'btnInfo', 'btnVarrer', 'btnProntidao', 'btnRepouso', 'btnPartida', 'btnCarga'];
+// Últimas leituras, usadas no relatório
+const dados = { erros: null, mil: null, freeze: null, prontidao: null, bateria: {}, info: {}, extras: [] };
 
 function registrar(txt) {
   const l = $('log');
@@ -250,7 +334,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => irPara(b.
 function estado(texto, classe = '') { const e = $('estado'); e.textContent = texto; e.className = 'pill ' + classe; }
 
 function habilitar(on) {
-  ['btnLer', 'btnApagar', 'btnAoVivo', 'btnInfo', 'btnVarrer'].forEach(id => $(id).disabled = !on);
+  BOTOES.forEach(id => $(id).disabled = !on);
   $('btnConectar').style.display = on ? 'none' : '';
   $('btnDemo').style.display = on ? 'none' : '';
   $('btnDesconectar').style.display = on ? '' : 'none';
@@ -272,10 +356,14 @@ async function conectarCom(t, ehDemo) {
     ehCAN = info.ehCAN;
     suportados = OBD.pidsSuportados(info.suportados0100, '00');
     if (suportados.includes('20')) suportados.push(...OBD.pidsSuportados(await elm.comando('0120'), '20'));
-    if (suportados.includes('40')) suportados.push(...OBD.pidsSuportados(await elm.comando('0140'), '40'));
+    for (const base of ['40', '60', '80', 'A0']) {
+      if (suportados.includes(base)) suportados.push(...OBD.pidsSuportados(await elm.comando('01' + base), base));
+    }
+    dados.info = { protocolo: info.protocolo, adaptador: info.versao };
+    if (elm.eh29 && !marcaEscolhida) { $('selMarca').value = 'generico29'; notaMarca(); }
     $('iProt').textContent = info.protocolo || '—';
     $('iElm').textContent = info.versao || '—';
-    $('iPids').textContent = suportados.filter(p => OBD.PIDS[p]).length + ' no app';
+    $('iPids').textContent = suportados.filter(p => OBD.PIDS[p] && !OBD.PIDS[p].info).length + ' no app';
     estado(demo ? 'Demonstração' : 'Conectado', demo ? 'demo' : 'on');
     habilitar(true);
     aviso(demo ? 'Modo demonstração ativo. Os dados são simulados.' : 'Conectado ao carro!', 'ok');
@@ -347,6 +435,8 @@ async function lerCodigos() {
         if (!achados.some(a => a.c === c && a.tipo === tipo)) achados.push({ c, tipo });
       }
     }
+    dados.erros = achados; dados.mil = mil;
+    await lerFreeze(achados.some(a => a.tipo === 'armazenado'));
     const m = $('mil');
     if (mil) {
       m.classList.toggle('acesa', mil.luzAcesa);
@@ -367,6 +457,33 @@ async function lerCodigos() {
 }
 $('btnLer').onclick = lerCodigos;
 
+async function lerFreeze(temErro) {
+  dados.freeze = null;
+  $('cardFreeze').style.display = 'none';
+  if (!temErro || !suportados.includes('02')) return;
+  try {
+    const dtc = OBD.dtcDoFreeze(await elm.comando('020200', 4000));
+    if (!dtc) return;
+    const valores = [];
+    for (const pid of OBD.PIDS_FREEZE) {
+      if (!suportados.includes(pid)) continue;
+      const v = OBD.lerFreeze(await elm.comando('02' + pid + '00', 3000).catch(() => ''), pid);
+      if (v !== null) valores.push({ nome: OBD.PIDS[pid].nome, valor: formatar(pid, v), unid: OBD.PIDS[pid].unid });
+    }
+    if (!valores.length) return;
+    dados.freeze = { dtc, valores };
+    $('freezeDtc').textContent = `Gravado junto com o código ${dtc} (${OBD.descricao(dtc)}).`;
+    $('freezeLista').innerHTML = valores.map(x => `<div><dt>${x.nome}</dt><dd>${x.valor} ${x.unid}</dd></div>`).join('');
+    $('cardFreeze').style.display = '';
+  } catch (e) { registrar('Freeze frame: ' + e.message); }
+}
+
+function formatar(p, v) {
+  const d = OBD.PIDS[p];
+  const casas = d.unid === 'V' || d.unid === 'λ' ? (d.unid === 'λ' ? 3 : 2) : (Math.abs(v) < 10 && v % 1 ? 1 : 0);
+  return v.toFixed(p === '42' ? 1 : casas).replace('.', ',');
+}
+
 $('btnApagar').onclick = () => $('modal').classList.add('mostrar');
 $('btnCancelar').onclick = () => $('modal').classList.remove('mostrar');
 $('btnConfirmar').onclick = async () => {
@@ -383,25 +500,71 @@ $('btnConfirmar').onclick = async () => {
 };
 
 // ---- Ao vivo ----
-const ORDEM = ['0C', '0D', '05', '42', '04', '11', '0B', '10', '0F', '0E', '06', '07', '2F', '5C', '33', '46', '1F'];
+const ORDEM = ['0C', '0D', '05', '42', '04', '11', '49', '0B', '10', '0F', '0E', '06', '07', '08', '09', '14', '15', '16', '18', '19',
+  '44', '52', '5E', '0A', '22', '23', '59', '2C', '2E', '3C', '43', '45', '4C', '2F', '5C', '33', '46', '1F'];
+const historico = {};   // pid -> [{t, v}]
+let grafPid = null, gravando = null;
 function pidsAoVivo() { return ORDEM.filter(p => suportados.includes(p)); }
 
 function montarGrade() {
   const lista = pidsAoVivo();
   $('grade').innerHTML = lista.map(p => {
     const d = OBD.PIDS[p];
-    return `<div class="gauge"><div class="nome">${d.nome}</div><div class="valor" id="v${p}">—<small>${d.unid}</small></div><div class="barra"><i id="b${p}"></i></div></div>`;
+    return `<div class="gauge" data-pid="${p}"><div class="nome">${d.nome}</div><div class="valor" id="v${p}">—<small>${d.unid}</small></div><div class="barra"><i id="b${p}"></i></div></div>`;
   }).join('');
   $('aoVivoInfo').textContent = lista.length ? 'Toque em "Iniciar leitura" para atualizar os valores.' : 'O carro não informou nenhum sensor compatível.';
+  document.querySelectorAll('.gauge').forEach(g => g.onclick = () => abrirGrafico(g.dataset.pid));
+}
+
+function abrirGrafico(pid) {
+  grafPid = pid;
+  document.querySelectorAll('.gauge').forEach(g => g.classList.toggle('sel', g.dataset.pid === pid));
+  $('grafTitulo').textContent = OBD.PIDS[pid].nome;
+  $('cardGrafico').classList.add('mostrar');
+  $('cardGrafico').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  desenharGrafico();
+}
+$('btnFecharGraf').onclick = () => { grafPid = null; $('cardGrafico').classList.remove('mostrar'); document.querySelectorAll('.gauge').forEach(g => g.classList.remove('sel')); };
+
+function desenharGrafico() {
+  if (!grafPid) return;
+  const cv = $('canvasGraf'), ctx = cv.getContext('2d');
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const pts = (historico[grafPid] || []).slice(-150), d = OBD.PIDS[grafPid];
+  if (pts.length < 2) { $('grafInfo').textContent = 'Inicie a leitura para desenhar o gráfico.'; return; }
+  let lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v));
+  if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
+  const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1;
+  const X = t => 34 + (t - t0) / Math.max(1, t1 - t0) * (W - 40), Y = v => 8 + (hi - v) / (hi - lo) * (H - 24);
+  const css = getComputedStyle(document.documentElement);
+  ctx.strokeStyle = css.getPropertyValue('--line'); ctx.fillStyle = css.getPropertyValue('--sub'); ctx.font = '11px system-ui'; ctx.lineWidth = 1;
+  for (let i = 0; i <= 3; i++) {
+    const v = lo + (hi - lo) * i / 3, y = Y(v);
+    ctx.beginPath(); ctx.moveTo(34, y); ctx.lineTo(W, y); ctx.stroke();
+    ctx.fillText(Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v), 0, y + 4);
+  }
+  ctx.strokeStyle = css.getPropertyValue('--acc'); ctx.lineWidth = 2; ctx.beginPath();
+  pts.forEach((p, i) => i ? ctx.lineTo(X(p.t), Y(p.v)) : ctx.moveTo(X(p.t), Y(p.v)));
+  ctx.stroke();
+  const vs = pts.map(p => p.v);
+  $('grafInfo').textContent = `Últimos ${Math.round((t1 - t0) / 1000)} s · mín ${formatar(grafPid, Math.min(...vs))} · máx ${formatar(grafPid, Math.max(...vs))} ${d.unid}`;
 }
 
 function mostrarValor(p, v) {
   const d = OBD.PIDS[p];
-  const casas = d.unid === 'V' ? 1 : (Math.abs(v) < 10 && v % 1 ? 1 : 0);
-  $('v' + p).innerHTML = v.toFixed(casas) + `<small>${d.unid}</small>`;
+  $('v' + p).innerHTML = formatar(p, v) + `<small>${d.unid}</small>`;
+  const h = historico[p] || (historico[p] = []);
+  h.push({ t: Date.now(), v });
+  if (h.length > 600) h.splice(0, h.length - 600);
+  if (gravando) gravando.linhas.push([new Date().toLocaleTimeString('pt-BR'), d.nome, formatar(p, v), d.unid]);
+  if (p === grafPid) desenharGrafico();
   const min = d.min ?? 0, pct = Math.max(0, Math.min(100, (v - min) / (d.max - min) * 100));
   const b = $('b' + p); b.style.width = pct + '%';
-  b.style.background = (p === '05' && v > 105) ? 'var(--bad)' : 'var(--acc)';
+  b.style.background = (p === '05' && v > 105) || (p === '42' && (v < 12 || v > 15)) ? 'var(--bad)' : 'var(--acc)';
 }
 
 async function laçoAoVivo() {
@@ -429,6 +592,36 @@ $('btnAoVivo').onclick = () => {
   if (aoVivo) laçoAoVivo();
 };
 
+$('btnGravar').onclick = () => {
+  if (!gravando) {
+    gravando = { inicio: new Date(), linhas: [] };
+    $('btnGravar').innerHTML = '<span class="rec">●</span> Parar e salvar';
+    $('gravInfo').style.display = ''; $('gravInfo').textContent = 'Gravando… os valores lidos estão sendo guardados.';
+    if (!aoVivo) $('btnAoVivo').click();
+    return;
+  }
+  const g = gravando; gravando = null;
+  $('btnGravar').textContent = 'Gravar';
+  $('gravInfo').style.display = 'none';
+  if (!g.linhas.length) { aviso('Nada foi gravado. Inicie a leitura ao vivo antes.', 'erro'); return; }
+  const csv = '\ufeffhora;sensor;valor;unidade\n' + g.linhas.map(l => l.join(';')).join('\n');
+  const z = n => String(n).padStart(2, '0'), d = g.inicio;
+  const nome = `gravacao-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}h${z(d.getMinutes())}.csv`;
+  baixar(new Blob([csv], { type: 'text/csv' }), nome);
+  aviso(`Gravação salva: ${g.linhas.length} leituras (${nome}). Abre no Excel ou no Google Planilhas.`, 'ok');
+};
+
+async function baixar(blob, nome) {
+  try {
+    const arq = new File([blob], nome, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [arq] })) { await navigator.share({ files: [arq], title: nome }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nome;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 // ---- Veículo ----
 async function atualizarInfo() {
   const btn = $('btnInfo');
@@ -438,7 +631,23 @@ async function atualizarInfo() {
     $('iBat').textContent = bat || '—';
     const vin = OBD.lerVIN(await elm.comando('0902', 6000).catch(() => ''));
     $('iVin').textContent = vin || 'não informado';
-    if (vin && !marcaEscolhida) {
+    Object.assign(dados.info, { vin, bateria: bat });
+    if (suportados.includes('51')) {
+      const comb = OBD.tipoCombustivel(await elm.comando('0151').catch(() => ''));
+      if (comb) { $('iComb').textContent = comb; $('iCombLinha').style.display = ''; dados.info.combustivel = comb; }
+    }
+    dados.extras = [];
+    for (const pid of ['A6', '31', '4E', '30', '21', '4D']) {
+      if (!suportados.includes(pid)) continue;
+      const v = OBD.lerPID(await elm.comando('01' + pid).catch(() => ''), pid);
+      if (v === null) continue;
+      const d = OBD.PIDS[pid];
+      let txt = Math.round(v).toLocaleString('pt-BR') + (d.unid ? ' ' + d.unid : '');
+      if (d.unid === 'min' && v >= 60) txt = Math.floor(v / 60).toLocaleString('pt-BR') + ' h ' + Math.round(v % 60) + ' min';
+      dados.extras.push({ nome: d.nome, valor: txt });
+    }
+    $('infoExtra').innerHTML = dados.extras.map(x => `<div><dt>${x.nome}</dt><dd>${x.valor}</dd></div>`).join('');
+    if (vin && !marcaEscolhida && !elm.eh29) {
       const m = OBD.marcaPorVIN(vin);
       if (m) { $('selMarca').value = m; notaMarca(vin); }
       else notaMarca(vin);
@@ -458,7 +667,7 @@ function notaMarca(vin) {
   const m = OBD.MARCAS[$('selMarca').value];
   let t = m.confirmar ? '⚠️ Endereços desta marca ainda em teste: se algum módulo não responder, pode ser que o endereço seja outro no seu modelo.' : '';
   if (vin && MARCAS_29BITS.includes(vin.slice(0, 3).toUpperCase()))
-    t = '⚠️ Fiat e Jeep usam um tipo de endereço (29 bits) que o app ainda não suporta. Por enquanto, só a central do motor funciona nesses carros.';
+    t = '⚠️ Fiat e Jeep usam endereços de 29 bits. Por enquanto o app lê o motor e o câmbio desses carros ("Genérico 29 bits"); ABS e airbag entram depois de testarmos num carro real. Nos modelos 2018+ com Security Gateway, apagar erros pode ser bloqueado.';
   $('marcaNota').textContent = t;
 }
 notaMarca();
@@ -497,7 +706,7 @@ async function pararAoVivo() {
 }
 
 function travarOutros(on) {
-  ['btnLer', 'btnApagar', 'btnAoVivo', 'btnInfo', 'btnVarrer', 'btnDesconectar'].forEach(id => $(id).disabled = on);
+  [...BOTOES, 'btnDesconectar'].forEach(id => $(id).disabled = on);
 }
 
 $('btnVarrer').onclick = async () => {
@@ -510,7 +719,13 @@ $('btnVarrer').onclick = async () => {
   const btn = $('btnVarrer');
   travarOutros(true);
   carregando(btn, 'Escaneando…');
-  const mods = OBD.MARCAS[$('selMarca').value].modulos;
+  const perfil = OBD.MARCAS[$('selMarca').value];
+  if (!!perfil.so29 !== !!elm.eh29) {
+    aviso(elm.eh29 ? 'Este carro usa endereços de 29 bits. Escolha "Genérico 29 bits" na lista de marcas.'
+      : 'Este carro usa endereços de 11 bits. Escolha a marca dele (ou "Genérico") na lista.', 'erro');
+    pronto(btn); travarOutros(false); varrendo = false; return;
+  }
+  const mods = perfil.modulos;
   resultados = mods.map(mod => ({ mod, res: null }));
   const barra = $('progresso'); barra.style.display = 'block';
   desenharModulos();
@@ -561,6 +776,179 @@ $('btnModConfirmar').onclick = async () => {
   } catch (e) { aviso('Erro ao apagar: ' + e.message, 'erro'); }
   finally { await elm?.voltarOBD(); travarOutros(false); desenharModulos(); }
 };
+
+// ---- Testes: prontidão ----
+$('btnProntidao').onclick = async () => {
+  const btn = $('btnProntidao'); carregando(btn, 'Verificando…');
+  try {
+    const pr = OBD.prontidao(await elm.comando('0101'));
+    if (!pr) { $('listaMon').innerHTML = '<div class="vazio">O carro não informou os monitores.</div>'; return; }
+    dados.prontidao = pr;
+    const resumo = pr.pendentes
+      ? `<p class="amarelo" style="margin:0 0 8px">⏳ ${pr.pendentes} autoteste(s) ainda não concluído(s). Rode alguns dias com o carro (cidade e estrada) e verifique de novo antes da inspeção.</p>`
+      : '<p class="verde" style="margin:0 0 8px">✓ Todos os autotestes concluídos: pronto para a inspeção.</p>';
+    const luz = pr.luzAcesa ? '<p class="vermelho" style="margin:0 0 8px">A luz de injeção está acesa: o carro reprova na inspeção até o defeito ser resolvido.</p>' : '';
+    $('listaMon').innerHTML = luz + resumo + pr.monitores.map(m =>
+      `<div class="mon"><span>${m.nome}</span>${m.pronto ? '<span class="ok">✓ pronto</span>' : '<span class="nao">⏳ incompleto</span>'}</div>`).join('');
+  } catch (e) { aviso('Erro ao ler a prontidão: ' + e.message, 'erro'); }
+  finally { pronto(btn); }
+};
+
+// ---- Testes: bateria ----
+async function lerTensao() {
+  const t = parseFloat(OBD.linhas(await elm.comando('ATRV', 2000)).join('').replace(/[^0-9.]/g, ''));
+  return Number.isFinite(t) ? t : null;
+}
+function mostrarRes(id, v, txt, cor) {
+  $(id).innerHTML = `<span class="${cor}">${v.toFixed(1).replace('.', ',')} V</span><small class="${cor}">${txt}</small>`;
+}
+$('btnRepouso').onclick = async () => {
+  const btn = $('btnRepouso'); carregando(btn, 'Medindo…');
+  try {
+    const vs = [];
+    for (let i = 0; i < 5; i++) { const v = await lerTensao(); if (v) vs.push(v); await new Promise(r => setTimeout(r, 200)); }
+    if (!vs.length) throw new Error('o adaptador não informou a tensão');
+    const v = vs.reduce((a, b) => a + b) / vs.length;
+    const [txt, cor] = v >= 12.4 ? ['bateria boa', 'verde'] : v >= 12.2 ? ['carga média: recarregue', 'amarelo'] : ['bateria fraca ou descarregada', 'vermelho'];
+    if (v > 13.2) { mostrarRes('resRepouso', v, 'motor parece ligado: desligue e meça de novo', 'amarelo'); return; }
+    mostrarRes('resRepouso', v, txt, cor); dados.bateria.repouso = { v, txt };
+  } catch (e) { aviso('Erro na medição: ' + e.message, 'erro'); }
+  finally { pronto(btn); }
+};
+$('btnPartida').onclick = async () => {
+  const btn = $('btnPartida'); carregando(btn, 'Dê a partida agora…');
+  try {
+    let min = Infinity; const fim = Date.now() + 8000;
+    while (Date.now() < fim && elm) { const v = await lerTensao(); if (v && v > 3) min = Math.min(min, v); }
+    if (!Number.isFinite(min)) throw new Error('sem leituras de tensão');
+    const [txt, cor] = min >= 10 ? ['partida boa', 'verde'] : min >= 9.6 ? ['no limite: bateria fraca', 'amarelo'] : ['queda grande: bateria ou motor de partida com problema', 'vermelho'];
+    mostrarRes('resPartida', min, 'menor tensão · ' + txt, cor); dados.bateria.partida = { v: min, txt };
+  } catch (e) { aviso('Erro na medição: ' + e.message, 'erro'); }
+  finally { pronto(btn); }
+};
+$('btnCarga').onclick = async () => {
+  const btn = $('btnCarga'); carregando(btn, 'Medindo…');
+  try {
+    const vs = [];
+    for (let i = 0; i < 6; i++) { const v = await lerTensao(); if (v) vs.push(v); await new Promise(r => setTimeout(r, 300)); }
+    if (!vs.length) throw new Error('o adaptador não informou a tensão');
+    const v = vs.reduce((a, b) => a + b) / vs.length;
+    const [txt, cor] = v < 13.0 ? ['não está carregando: alternador, correia ou fusível', 'vermelho'] : v < 13.5 ? ['carga baixa', 'amarelo']
+      : v <= 14.9 ? ['alternador carregando bem', 'verde'] : ['carga alta demais: regulador de tensão', 'vermelho'];
+    mostrarRes('resCarga', v, txt, cor); dados.bateria.carga = { v, txt };
+  } catch (e) { aviso('Erro na medição: ' + e.message, 'erro'); }
+  finally { pronto(btn); }
+};
+
+// ---- Relatório e histórico ----
+function htmlRelatorio(r) {
+  const linhaDtc = (cod, desc, extra) => `<tr><td>${esc(cod)}</td><td>${esc(desc)}${extra ? `<div class="sub">${esc(extra)}</div>` : ''}</td></tr>`;
+  let h = `<h2>Relatório de diagnóstico</h2><div class="sub">${esc(new Date(r.data).toLocaleString('pt-BR'))}${r.cliente ? ' · ' + esc(r.cliente) : ''}${r.demo ? ' · MODO DEMONSTRAÇÃO (dados simulados)' : ''}</div>`;
+  h += '<h3>Veículo</h3><table class="kv">';
+  h += `<tr><td>Chassi</td><td>${esc(r.info.vin || 'não informado')}</td></tr>`;
+  if (r.info.combustivel) h += `<tr><td>Combustível</td><td>${esc(r.info.combustivel)}</td></tr>`;
+  for (const x of r.extras || []) h += `<tr><td>${esc(x.nome)}</td><td>${esc(x.valor)}</td></tr>`;
+  if (r.info.protocolo) h += `<tr><td>Protocolo</td><td>${esc(r.info.protocolo)}</td></tr>`;
+  h += '</table>';
+  h += '<h3>Central do motor</h3>';
+  if (r.mil) h += `<p>Luz de injeção: <b>${r.mil.luzAcesa ? 'ACESA' : 'apagada'}</b></p>`;
+  if (!r.erros) h += '<p class="sub">Não lido.</p>';
+  else if (!r.erros.length) h += '<p>Nenhum código de erro.</p>';
+  else h += '<table>' + r.erros.map(a => linhaDtc(a.c, OBD.descricao(a.c), a.tipo)).join('') + '</table>';
+  if (r.freeze) h += `<p class="sub" style="margin-top:8px">Condições quando o ${esc(r.freeze.dtc)} foi gravado: ` +
+    r.freeze.valores.map(x => `${esc(x.nome)} ${esc(x.valor)} ${esc(x.unid)}`).join(' · ') + '</p>';
+  if (r.modulos && r.modulos.length) {
+    h += `<h3>Módulos (${esc(r.marca)})</h3><table>`;
+    for (const m of r.modulos) {
+      if (!m.res) continue;
+      const st = !m.res.responde ? 'não respondeu' : m.res.codigos.length ? m.res.codigos.length + ' erro(s)' : 'sem erros';
+      h += `<tr><td>${esc(m.mod.nome)}</td><td>${esc(st)}</td></tr>`;
+      for (const d of m.res.codigos) {
+        const tf = d.ftb && d.ftb !== '00' ? OBD.tipoFalha(d.ftb) : null;
+        h += linhaDtc('  ' + d.codigo + (d.ftb && d.ftb !== '00' ? '-' + d.ftb : ''), OBD.descricao(d.codigo), [tf && 'Falha: ' + tf, d.situacao].filter(Boolean).join(' · '));
+      }
+    }
+    h += '</table>';
+  }
+  if (r.prontidao) {
+    h += '<h3>Prontidão para inspeção</h3><table>' + r.prontidao.monitores.map(m =>
+      `<tr><td>${m.pronto ? '✓' : '⏳'}</td><td>${esc(m.nome)}${m.pronto ? '' : ' – incompleto'}</td></tr>`).join('') + '</table>';
+  }
+  const b = r.bateria || {};
+  if (b.repouso || b.partida || b.carga) {
+    h += '<h3>Bateria e alternador</h3><table>';
+    if (b.repouso) h += `<tr><td>${b.repouso.v.toFixed(1)} V</td><td>Em repouso – ${esc(b.repouso.txt)}</td></tr>`;
+    if (b.partida) h += `<tr><td>${b.partida.v.toFixed(1)} V</td><td>Na partida – ${esc(b.partida.txt)}</td></tr>`;
+    if (b.carga) h += `<tr><td>${b.carga.v.toFixed(1)} V</td><td>Motor ligado – ${esc(b.carga.txt)}</td></tr>`;
+    h += '</table>';
+  }
+  h += '<p class="sub" style="margin-top:16px">Gerado pelo Scanner OBD2.</p>';
+  return h;
+}
+
+function textoRelatorio(r) {
+  const l = [`RELATÓRIO DE DIAGNÓSTICO – ${new Date(r.data).toLocaleString('pt-BR')}`];
+  if (r.cliente) l.push('Cliente: ' + r.cliente);
+  l.push('Chassi: ' + (r.info.vin || 'não informado'));
+  l.push('', 'MOTOR: ' + (r.erros ? (r.erros.length ? '' : 'sem erros') : 'não lido'));
+  (r.erros || []).forEach(a => l.push(`- ${a.c} ${OBD.descricao(a.c)} (${a.tipo})`));
+  for (const m of r.modulos || []) {
+    if (!m.res || !m.res.responde) continue;
+    l.push('', m.mod.nome.toUpperCase() + ': ' + (m.res.codigos.length ? '' : 'sem erros'));
+    m.res.codigos.forEach(d => l.push(`- ${d.codigo}${d.ftb && d.ftb !== '00' ? '-' + d.ftb : ''} ${OBD.descricao(d.codigo)}${d.ftb && d.ftb !== '00' && OBD.tipoFalha(d.ftb) ? ' – ' + OBD.tipoFalha(d.ftb) : ''} (${d.situacao})`));
+  }
+  const b = r.bateria || {};
+  if (b.repouso || b.carga) l.push('', 'BATERIA: ' + [b.repouso && `repouso ${b.repouso.v.toFixed(1)} V`, b.partida && `partida ${b.partida.v.toFixed(1)} V`, b.carga && `carga ${b.carga.v.toFixed(1)} V`].filter(Boolean).join(', '));
+  return l.join('\n');
+}
+
+function lerHistorico() { try { return JSON.parse(localStorage.getItem('historico') || '[]'); } catch (e) { return []; } }
+function salvarHistorico(lista) { try { localStorage.setItem('historico', JSON.stringify(lista.slice(0, 50))); } catch (e) {} }
+
+let relAtual = null;
+function mostrarRelatorio(r) {
+  relAtual = r;
+  $('rel').innerHTML = htmlRelatorio(r);
+  $('rel').classList.add('mostrar');
+  $('relAcoes').style.display = '';
+}
+
+$('btnRelatorio').onclick = () => {
+  if (!dados.erros && !resultados.length && !dados.info.vin) { aviso('Conecte-se ao carro e faça as leituras antes de gerar o relatório.', 'erro'); return; }
+  const r = {
+    data: Date.now(), cliente: $('relCliente').value.trim(), demo, info: dados.info, extras: dados.extras,
+    erros: dados.erros, mil: dados.mil, freeze: dados.freeze, prontidao: dados.prontidao, bateria: dados.bateria,
+    marca: OBD.MARCAS[$('selMarca').value].nome, modulos: resultados.filter(m => m.res),
+  };
+  mostrarRelatorio(r);
+  salvarHistorico([r, ...lerHistorico()]);
+  desenharHistorico();
+  $('rel').scrollIntoView({ behavior: 'smooth' });
+};
+$('btnPdf').onclick = () => window.print();
+$('btnCompartilhar').onclick = async () => {
+  if (!relAtual) return;
+  const txt = textoRelatorio(relAtual);
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Relatório de diagnóstico', text: txt }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(txt); aviso('Relatório copiado. Cole no WhatsApp ou e-mail.', 'ok'); }
+  catch (e) { aviso('Não deu para compartilhar neste navegador. Use "Salvar PDF".', 'erro'); }
+};
+
+function desenharHistorico() {
+  const lista = lerHistorico();
+  if (!lista.length) { $('listaHist').innerHTML = '<div class="vazio">Nenhum relatório salvo ainda.</div>'; return; }
+  $('listaHist').innerHTML = lista.map((r, i) => {
+    const n = (r.erros || []).length + (r.modulos || []).reduce((a, m) => a + ((m.res && m.res.codigos.length) || 0), 0);
+    return `<div class="hist" data-i="${i}"><div><b>${esc(r.cliente || r.info?.vin || 'Sem identificação')}</b>
+      <small>${esc(new Date(r.data).toLocaleString('pt-BR'))}${r.demo ? ' · demonstração' : ''}</small></div>
+      <span class="pill ${n ? '' : 'on'}">${n ? n + ' erro(s)' : 'sem erros'}</span></div>`;
+  }).join('') + '<button id="btnLimparHist" class="btn sec">Apagar histórico</button>';
+  document.querySelectorAll('.hist').forEach(d => d.onclick = () => { mostrarRelatorio(lerHistorico()[+d.dataset.i]); $('rel').scrollIntoView({ behavior: 'smooth' }); });
+  $('btnLimparHist').onclick = () => { if (confirm('Apagar todos os relatórios salvos?')) { salvarHistorico([]); desenharHistorico(); } };
+}
+desenharHistorico();
 
 // ---- Log ----
 $('btnLimparLog').onclick = () => $('log').textContent = '';
